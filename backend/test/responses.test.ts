@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseConfig } from "../src/config.ts";
+import { ScriptedModel } from "../src/agent/model.ts";
 import { ProviderError, ResponsesApiModel } from "../src/agent/responses.ts";
 import { runAgent } from "../src/agent/runtime.ts";
 import { dfdvProfile } from "../src/companies/profiles.ts";
@@ -78,6 +79,42 @@ test("stateless Responses requests echo reasoning and calls with matching result
   assert.equal(input[4].call_id, "price");
   assert.equal(JSON.parse(input[4].output).figures[0].id, "f1");
   assert.equal(input[5].call_id, "bad");
+});
+
+test("reports suppress configured credentials but allow short header and RPC query values in prose", async () => {
+  const rpc = "https://rpc.example/?tier=trial&key=private%2Drpc%2Dquery";
+  const config = parseConfig({
+    LLM_API_KEY: "llkey",
+    COINGECKO_API_KEY: "cgkey",
+    AGENT_ADMIN_TOKEN: "private-admin-key",
+    LLM_HTTP_HEADERS: '{"x-client-mode":"demo","x-provider-key":"private-header"}',
+    SOLANA_RPC_URL: rpc,
+  });
+  const sensitive = ["llkey", "cgkey", "private-admin-key", "private-header", "private-rpc-query", rpc];
+  const supported = "The demo returned a trial quote of {f1}.";
+  const insights = [supported, ...sensitive.map(value => `The quote with ${value} was {f1}.`)].map(claim => ({
+    claim, measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" },
+  }));
+  const model = new ScriptedModel(i => i === 0 ? [{ name: "coingecko_sol_price", arguments: {} }] :
+    [{ name: "submit_report", arguments: { insights } }]);
+  const now = Date.parse("2026-12-10T10:00:00Z");
+  const services = createServices(config, { now: () => now, fetch: async () =>
+    Response.json({ solana: { usd: 60, last_updated_at: now / 1000 } }) });
+  const result = await runAgent({ config, model, profile: dfdvProfile(config), services, trigger: "on_demand" });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The demo returned a trial quote of $60."]);
+  assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
+    sensitive.map(() => ["", "invalid"]));
+  const published = JSON.stringify(result);
+  for (const value of sensitive) assert.ok(!published.includes(value));
+});
+
+test("the admin token requires at least sixteen visible ASCII characters", () => {
+  for (const value of ["short", "1234567890abcde", "1234567890abcde\t!", "1234567890abcdeé"]) {
+    assert.throws(() => parseConfig({ AGENT_ADMIN_TOKEN: value }), (error: Error) =>
+      error.message.includes("AGENT_ADMIN_TOKEN") && !error.message.includes(value));
+  }
+  assert.equal(parseConfig({ AGENT_ADMIN_TOKEN: "1234567890abcdef" }).agentAdminToken, "1234567890abcdef");
 });
 
 test("the provider retries transient and network failures and maps permanent failures without exposing bodies", async () => {

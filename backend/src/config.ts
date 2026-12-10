@@ -88,6 +88,10 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
   if (!secUserAgent.trim() || /[^\x20-\x7e]/.test(secUserAgent)) throw new Error("SEC_USER_AGENT must be a valid User-Agent.");
   const reportStoreDir = env.REPORT_STORE_DIR?.trim();
   if (reportStoreDir?.includes("\0")) throw new Error("REPORT_STORE_DIR must be a valid filesystem path.");
+  const agentAdminToken = visibleSecret(env, "AGENT_ADMIN_TOKEN");
+  if (agentAdminToken && agentAdminToken.length < 16) {
+    throw new Error("AGENT_ADMIN_TOKEN must contain at least 16 visible ASCII characters.");
+  }
 
   return {
     port,
@@ -102,7 +106,7 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     llmHttpHeaders: parseLlmHeaders(env.LLM_HTTP_HEADERS),
     secUserAgent,
     reportStoreDir: reportStoreDir ? resolve(reportStoreDir) : undefined,
-    agentAdminToken: visibleSecret(env, "AGENT_ADMIN_TOKEN"),
+    agentAdminToken,
     agentMaxSteps: boundedNumber(env, "AGENT_MAX_STEPS", 40, 1, 160),
     agentRunTimeoutMs: boundedNumber(env, "AGENT_RUN_TIMEOUT_MS", 300_000, 1, 1_800_000),
     agentScheduleMinutes: boundedNumber(env, "AGENT_SCHEDULE_MINUTES", 360, 0, 10080),
