@@ -245,6 +245,7 @@ test("claims reject spelled-out numbers and accept placeholders, dates and words
     "The quote of {f1} was twenty-two dollars higher.",
     "The quote of {f1} was double the opening price.",
     "The quote of {f1} rose by half a percent.",
+    "CoinGecko quoted SOL at two{f1}million dollars.",
   ];
   const supported = "CoinGecko published the standalone quote of {f1} on December 10, 2026.";
   const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :

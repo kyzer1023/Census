@@ -113,10 +113,10 @@ async function assemble(
       drop("unbacked_figure", "The insight cites a figure no successful tool call produced.");
       continue;
     }
-    const prose = claim.replace(placeholders, "").replace(isoDate, value => isDate(value) ? "" : value)
+    const prose = claim.replace(placeholders, " ").replace(isoDate, value => isDate(value) ? " " : value)
       .replace(namedDate, value => {
         const time = Date.parse(value + " UTC");
-        return Number.isFinite(time) && new Date(time).getUTCDate() === Number(value.match(/\d+/)?.[0]) ? "" : value;
+        return Number.isFinite(time) && new Date(time).getUTCDate() === Number(value.match(/\d+/)?.[0]) ? " " : value;
       });
     if (/\p{Nd}/u.test(prose) || spelledNumber.test(prose)) {
       drop("unbacked_number", "A number appears outside a figure placeholder.");
