@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-10T17:36:20.360Z",
+  "company": {
+    "name": "DeFi Development Corp.",
+    "ticker": "DFDV",
+    "secCik": "1805526"
+  },
+  "historical": {
+    "snapshots": [
+      {
+        "asOf": "2026-08-12",
+        "solAndEquivalents": 2311523,
+        "adjustedCommonShares": 32800000,
+        "sourceIds": [
+          "dfdv-q3-letter"
+        ],
+        "verification": {
+          "status": "provisional",
+          "note": "The letter reports 2,311,523 SOL and equivalents to the unit and rounds adjusted common shares to 32.8 million. Selina will verify the inputs."
+        },
+        "grossSolPerAdjustedShare": 0.07047326219512196
+      },
+      {
+        "asOf": "2026-09-30",
+        "solAndEquivalents": 2549137,
+        "adjustedCommonShares": 40300000,
+        "sourceIds": [
+          "dfdv-q3-results",
+          "dfdv-q3-letter"
+        ],
+        "verification": {
+          "status": "provisional",
+          "note": "The earnings release reports 2,549,137 SOL and equivalents to the unit. The letter rounds adjusted common shares to 40.3 million. Selina will verify the inputs."
+        },
+        "grossSolPerAdjustedShare": 0.06325401985111663
+      }
+    ],
+    "changes": {
+      "solAndEquivalents": {
+        "start": 2311523,
+        "end": 2549137,
+        "absolute": 237614,
+        "relative": 0.10279542967991233
+      },
+      "adjustedCommonShares": {
+        "start": 32800000,
+        "end": 40300000,
+        "absolute": 7500000,
+        "relative": 0.22865853658536586
+      },
+      "grossSolPerAdjustedShare": {
+        "start": 0.07047326219512196,
+        "end": 0.06325401985111663,
+        "absolute": -0.007219242344005325,
+        "relative": -0.10243945177416562
+      }
+    },
+    "calculation": {
+      "metric": "gross_sol_per_adjusted_share",
+      "formula": "Reported SOL and equivalents / adjusted common shares",
+      "steps": [
+        "Divide reported SOL and equivalents by adjusted common shares for each filing date.",
+        "Subtract the starting value from the ending value to get the absolute change.",
+        "Divide the absolute change by the starting value to get the relative change."
+      ],
+      "caveats": [
+        "DFDV's adjusted share count includes common shares outstanding, shares underlying restricted stock units, and vested options. It excludes convertible debt conversion and incremental warrant shares and makes no prepaid-forward adjustment.",
+        "The disclosed adjusted share counts are rounded, so the per-share results are estimates.",
+        "The gross calculation excludes cash, debt, and preferred claims."
+      ]
+    },
+    "finding": "Adjusted common shares grew faster than reported SOL holdings, so gross SOL per adjusted share fell.",
+    "dfdvReportedNetMetric": {
+      "label": "SOL per share (SPS)",
+      "reportedBy": "DFDV",
+      "relativeChange": 0.228,
+      "basis": "Constant SOL price of $117.99 on both dates, with convertible debt at outstanding principal",
+      "period": "From August 12 through September 30",
+      "methodologySourceId": "dfdv-q3-letter",
+      "note": "DFDV's net calculation includes cash and deducts debt and preferred claims. Census relays the reported result without recomputing it. The net and gross figures use different inputs and cannot be compared directly."
+    }
+  },
+  "live": {
+    "solPrice": {
+      "status": "ok",
+      "fetchedAt": "2026-12-10T17:36:20.360Z",
+      "data": {
+        "solUsd": 59.22,
+        "quotedAt": "2026-12-10T17:35:16.000Z",
+        "estimatedGrossTreasuryUsd": {
+          "usd": 155968720.74,
+          "solAndEquivalents": 2633717,
+          "holdingsAsOf": "2026-12-04",
+          "formula": "Latest disclosed SOL and equivalents × CoinGecko SOL/USD quote",
+          "caveat": "The estimate values each SOL equivalent at one SOL and shows gross value before debt and preferred claims."
+        },
+        "attribution": {
+          "text": "Data powered by CoinGecko",
+          "url": "https://www.coingecko.com/en/api"
+        },
+        "sourceIds": [
+          "coingecko-sol-price",
+          "dfdv-treasury-update"
+        ]
+      }
+    },
+    "stakePool": {
+      "status": "ok",
+      "fetchedAt": "2026-12-10T17:36:20.289Z",
+      "data": {
+        "scope": "pool_wide",
+        "poolAddress": "pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
+        "poolMint": "sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx",
+        "validatorListAddress": "6rVhWZ2JnWd8L7Ar7mJTSBAvDSixpuNSiLYrMMnyDm3d",
+        "programId": "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY",
+        "lastUpdateEpoch": 1110,
+        "totalPoolSol": 2180015.702522039,
+        "poolTokenSupply": 1961347.56865534,
+        "solPerPoolToken": 1.1114887220201433,
+        "validatorStakeSol": 2179973.865824235,
+        "reserveSol": 41.836697804,
+        "validatorCount": 1,
+        "activeValidatorCount": 1,
+        "concentration": {
+          "topValidatorShare": 1,
+          "top5Share": 1,
+          "hhi": 1
+        },
+        "topValidators": [
+          {
+            "voteAccount": "2iWXwF2Q5W6o7yntV2mkbxncB4rYHnX61y3NU8a8EFMJ",
+            "stakeSol": 2179973.865824235,
+            "share": 1,
+            "explorerUrl": "https://solana.fm/address/2iWXwF2Q5W6o7yntV2mkbxncB4rYHnX61y3NU8a8EFMJ"
+          }
+        ],
+        "links": {
+          "pool": "https://solana.fm/address/pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
+          "mint": "https://solana.fm/address/sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx",
+          "sanctum": "https://app.sanctum.so/explore/dfdvSOL"
+        }
+      }
+    }
+  },
+  "sources": [
+    {
+      "id": "dfdv-q3-results",
+      "title": "DFDV Q3 2026 results",
+      "publisher": "DeFi Development Corp. via SEC EDGAR",
+      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm"
+    },
+    {
+      "id": "dfdv-q3-letter",
+      "title": "DFDV Q3 2026 shareholder letter and methodology",
+      "publisher": "DeFi Development Corp. via SEC EDGAR",
+      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm"
+    },
+    {
+      "id": "dfdv-treasury-update",
+      "title": "DFDV December 7, 2026 SOL treasury update",
+      "publisher": "DeFi Development Corp. via SEC EDGAR",
+      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000199/dfdv-20261207.htm"
+    },
+    {
+      "id": "coingecko-sol-price",
+      "title": "Solana price",
+      "publisher": "CoinGecko",
+      "url": "https://www.coingecko.com/en/coins/solana"
+    },
+    {
+      "id": "sanctum-dfdvsol",
+      "title": "DeFi Dev Corp joins the Sanctosphere",
+      "publisher": "Sanctum",
+      "url": "https://sanctum.so/blog/partnership-dfdv"
+    }
+  ]
+}

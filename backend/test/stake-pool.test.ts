@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseConfig } from "../src/config.ts";
+import { createLiveSources } from "../src/sources/index.ts";
+
+const pool = "pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP";
+const program = "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY";
+const list = "6rVhWZ2JnWd8L7Ar7mJTSBAvDSixpuNSiLYrMMnyDm3d";
+const mint = "sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx";
+const sol = 1_000_000_000n;
+
+function poolBytes() {
+  const bytes = Buffer.alloc(611);
+  bytes[0] = 1;
+  bytes.write("56f857fd1d7d9ccf8288bdb202ea167dc7d23dcb6b66176b8a05211f0f6cef48", 98, "hex");
+  bytes.write("0cf79fc96a3cb737b7acd5482f9c403745a4a642f78f9e36722722f0bf235391", 162, "hex");
+  bytes.writeBigUInt64LE(60n * sol, 258);
+  bytes.writeBigUInt64LE(48n * sol, 266);
+  bytes.writeBigUInt64LE(999n, 274);
+  return bytes;
+}
+
+function listBytes() {
+  const bytes = Buffer.alloc(9 + 12 * 73);
+  bytes[0] = 2;
+  bytes.writeUInt32LE(12, 1);
+  bytes.writeUInt32LE(12, 5);
+  const stakes = [0n, 5n, 1n, 12n, 4n, 1n, 10n, 5n, 1n, 9n, 1n, 1n];
+  stakes.forEach((stake, index) => {
+    const offset = 9 + 73 * index;
+    const transient = index === 3 ? 2n : 0n;
+    bytes.writeBigUInt64LE((stake - transient) * sol, offset);
+    bytes.writeBigUInt64LE(transient * sol, offset + 8);
+    bytes[offset + 40] = index === 2 ? 1 : 0;
+    bytes.fill(index + 1, offset + 41, offset + 73);
+  });
+  return bytes;
+}
+
+function account(bytes: Buffer, owner = program) {
+  return { owner, data: [bytes.toString("base64"), "base64"] };
+}
+
+function rpcResponse(value: unknown) {
+  return Response.json({ jsonrpc: "2.0", id: 1, result: { context: { slot: 1234 }, value } });
+}
+
+function solanaFetch(poolAccount = account(poolBytes()), listAccount = account(listBytes())): typeof fetch {
+  return async (_input, init) => {
+    const { method } = JSON.parse(String(init?.body));
+    return rpcResponse(method === "getAccountInfo" ? poolAccount : [poolAccount, listAccount]);
+  };
+}
+
+test("decodes the pool and ranks validators using active plus transient lamports", async () => {
+  const requests: unknown[] = [];
+  const fetch = solanaFetch();
+  const sources = createLiveSources(parseConfig({}), {
+    fetch: async (url, options) => {
+      requests.push(JSON.parse(String(options?.body)));
+      return fetch(url, options);
+    },
+  });
+  const result = await sources.stakePool();
+  assert.deepEqual(requests, [
+    {
+      jsonrpc: "2.0", id: 1, method: "getAccountInfo",
+      params: [pool, { encoding: "base64", commitment: "finalized" }],
+    },
+    {
+      jsonrpc: "2.0", id: 1, method: "getMultipleAccounts",
+      params: [[pool, list], { encoding: "base64", commitment: "finalized", minContextSlot: 1234 }],
+    },
+  ]);
+  assert.equal(result.status, "ok");
+  const { data } = result;
+  assert.equal(data.scope, "pool_wide");
+  assert.equal(data.programId, program);
+  assert.equal(data.validatorListAddress, list);
+  assert.equal(data.poolMint, mint);
+  assert.equal(data.lastUpdateEpoch, 999);
+  assert.equal(data.totalPoolSol, 60);
+  assert.equal(data.poolTokenSupply, 48);
+  assert.equal(data.solPerPoolToken, 1.25);
+  assert.equal(data.validatorStakeSol, 50);
+  assert.equal(data.reserveSol, 10);
+  assert.equal(data.validatorCount, 12);
+  assert.equal(data.activeValidatorCount, 10);
+  assert.equal(data.concentration.topValidatorShare, 0.24);
+  assert.equal(data.concentration.top5Share, 0.82);
+  assert.ok(Math.abs(data.concentration.hhi - 0.1584) < 1e-12);
+  assert.deepEqual(data.topValidators.map(({ stakeSol }) => stakeSol), [12, 10, 9, 5, 5, 4, 1, 1, 1, 1]);
+  assert.equal(data.topValidators[0].share, 0.24);
+  assert.ok(data.topValidators[0].explorerUrl.endsWith(data.topValidators[0].voteAccount));
+});
+
+test("rejects pool and list accounts with the wrong owner or Borsh tag", async () => {
+  const wrongTag = poolBytes();
+  wrongTag[0] = 2;
+  const wrongListTag = listBytes();
+  wrongListTag[0] = 1;
+  const wrongMint = poolBytes();
+  wrongMint.fill(0, 162, 194);
+  const cases = [
+    solanaFetch(account(poolBytes(), "11111111111111111111111111111111")),
+    solanaFetch(account(wrongTag)),
+    solanaFetch(account(wrongMint)),
+    solanaFetch(undefined, account(listBytes(), "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy")),
+    solanaFetch(undefined, account(wrongListTag)),
+  ];
+  for (const fetch of cases) {
+    const result = await createLiveSources(parseConfig({}), { fetch }).stakePool();
+    assert.equal(result.status, "unavailable");
+    assert.equal(result.error.code, "invalid_response");
+  }
+});
+
+test("one deadline also aborts the second Solana RPC read", async () => {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const sources = createLiveSources(parseConfig({}), {
+    fetch: (_input, init) => {
+      signals.push(init?.signal);
+      if (signals.length === 1) return Promise.resolve(rpcResponse(account(poolBytes())));
+      return new Promise(() => {});
+    },
+    timeoutMs: 20,
+  });
+  const result = await sources.stakePool();
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.error.code, "timeout");
+  assert.equal(signals.length, 2);
+  assert.equal(signals[0], signals[1]);
+  assert.ok(signals[1]?.aborted);
+});
+
+test("the Solana cache is independent of the quote cache and expires after five minutes", async () => {
+  let time = 0;
+  let rpcCalls = 0;
+  let quoteCalls = 0;
+  const fetch = solanaFetch();
+  const sources = createLiveSources(parseConfig({}), {
+    fetch: (url, init) => {
+      if (String(url).includes("coingecko.com")) {
+        quoteCalls += 1;
+        return Promise.resolve(new Response(null, { status: 429 }));
+      }
+      rpcCalls += 1;
+      return fetch(url, init);
+    },
+    now: () => time,
+  });
+  const [first, duplicate, rateLimited] = await Promise.all([
+    sources.stakePool(), sources.stakePool(), sources.solPrice(),
+  ]);
+  assert.equal(first.status, "ok");
+  assert.deepEqual(duplicate, first);
+  assert.equal(rateLimited.status, "unavailable");
+  assert.equal(rpcCalls, 2);
+  time = 299_999;
+  assert.deepEqual(await sources.stakePool(), first);
+  assert.equal((await sources.solPrice()).status, "unavailable");
+  assert.equal(quoteCalls, 2);
+  assert.equal(rpcCalls, 2);
+  time += 1;
+  const updated = await sources.stakePool();
+  assert.equal(updated.status, "ok");
+  assert.notEqual(updated.fetchedAt, first.fetchedAt);
+  assert.equal(rpcCalls, 4);
+});
