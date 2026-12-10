@@ -1,0 +1,318 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import type { RequestListener } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { TestContext } from "node:test";
+import { createHandler } from "../src/app.ts";
+import { parseConfig } from "../src/config.ts";
+import { readFile } from "node:fs/promises";
+import { ScriptedModel } from "../src/agent/model.ts";
+import type { AgentModel } from "../src/agent/model.ts";
+import { createDirectory } from "../src/companies/directory.ts";
+import type { CompanyListItem, CompanyReportResponse, Figure, Insight } from "../src/report/types.ts";
+import { isReport } from "../src/report/validate.ts";
+import { createStore } from "../src/runs/store.ts";
+import { createRunner } from "../src/runs/runner.ts";
+import { replayRecordings } from "../scripts/recordings.ts";
+import { createServices } from "../src/tools/services.ts";
+
+async function listen(t: TestContext, handler: RequestListener) {
+  const server = createServer(handler);
+  server.listen(0, "127.0.0.1");
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  }));
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  return { port: address.port, url: `http://127.0.0.1:${address.port}` };
+}
+
+function rawStatus(port: number, path: string) {
+  return new Promise<number | undefined>((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, path }, (response) => {
+      response.resume();
+      response.on("end", () => resolve(response.statusCode));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+async function readFixture() {
+  const data: unknown = JSON.parse(await readFile(new URL("../fixtures/dfdv-report.json", import.meta.url), "utf8"));
+  assert.ok(isReport(data));
+  return data;
+}
+const fixture = await readFixture();
+const body = async <T>(response: Response) => await response.json() as T;
+type DirectoryJson = { agentConfigured: boolean; companies: CompanyListItem[] };
+type FeedJson = { items: { company: { id: string }; insight: Insight; figures: Record<string, Figure> }[] };
+const config = parseConfig({});
+async function dependencies(fetch: typeof globalThis.fetch, model?: AgentModel) {
+  const services = createServices(config, { fetch, now: () => Date.parse(fixture.generatedAt) });
+  const directory = createDirectory(config, services);
+  const store = await createStore(fixture);
+  const runner = createRunner({ config, directory, store, services, model });
+  return { store, directory, runner };
+}
+
+test("serves the export's files, route fallbacks, and 404 page within the static directory", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "census-static-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const staticDir = join(root, "site");
+  const privateDir = join(root, "private");
+  await Promise.all([
+    mkdir(join(staticDir, "guide"), { recursive: true }),
+    mkdir(join(staticDir, "api"), { recursive: true }),
+    mkdir(privateDir),
+  ]);
+  await Promise.all([
+    writeFile(join(staticDir, "index.html"), "<h1>Home</h1>"),
+    writeFile(join(staticDir, "about.html"), "<h1>About</h1>"),
+    writeFile(join(staticDir, "route.html"), "<h1>Route</h1>"),
+    writeFile(join(staticDir, "guide", "index.html"), "<h1>Guide</h1>"),
+    writeFile(join(staticDir, "+not-found.html"), "<h1>Missing</h1>"),
+    writeFile(join(staticDir, "style.css"), "body { color: black; }"),
+    writeFile(join(staticDir, "health.html"), "<h1>Static health</h1>"),
+    writeFile(join(staticDir, "api", "other.html"), "<h1>Static API</h1>"),
+    writeFile(join(privateDir, "hidden.txt"), "private"),
+  ]);
+  await symlink(privateDir, join(staticDir, "linked"), "junction");
+  const deps = await dependencies(async () => new Response(null, { status: 503 }));
+  const { port, url } = await listen(t, createHandler({ ...deps, staticDir }));
+
+  for (const [path, body] of [
+    ["/", "<h1>Home</h1>"],
+    ["/about?from=test", "<h1>About</h1>"],
+    ["/route/", "<h1>Route</h1>"],
+    ["/guide/", "<h1>Guide</h1>"],
+  ]) {
+    const response = await fetch(url + path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(await response.text(), body);
+  }
+  const css = await fetch(url + "/style.css");
+  assert.equal(css.headers.get("content-type"), "text/css; charset=utf-8");
+  assert.equal(await css.text(), "body { color: black; }");
+  const head = await fetch(url + "/about", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-length"), "14");
+  assert.equal(await head.text(), "");
+  for (const path of ["/missing", "/linked/hidden.txt"]) {
+    const response = await fetch(url + path);
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), "<h1>Missing</h1>");
+  }
+  assert.deepEqual(await (await fetch(url + "/health")).json(), { status: "ok" });
+  assert.deepEqual(await (await fetch(url + "/api/other")).json(), { error: "Not found" });
+  for (const path of ["/../private/hidden.txt", "/%2e%2e/private/hidden.txt", "/..%5cprivate/hidden.txt"]) {
+    assert.equal(await rawStatus(port, path), 400);
+  }
+});
+
+test("read-only routes support GET, HEAD and preflight and show the fixture without an agent", async (t) => {
+  let requests = 0;
+  const replay = replayRecordings(config.solanaRpcUrl);
+  const deps = await dependencies((input, options) => {
+    requests++;
+    return replay(input, options);
+  });
+  const { url } = await listen(t, createHandler(deps));
+  const health = await fetch(url + "/health");
+  assert.deepEqual(await health.json(), { status: "ok" });
+  const report = await body<CompanyReportResponse>(await fetch(url + "/api/reports/dfdv"));
+  assert.equal(report.usingFixture, true);
+  assert.equal(report.lastRunStatus, "never_run");
+  assert.equal(report.lastRunAt, null);
+  assert.deepEqual(report.report, fixture);
+  assert.deepEqual(await (await fetch(url + "/api/companies/dfdv/report")).json(), report);
+  assert.equal(requests, 0);
+
+  const list = await body<DirectoryJson>(await fetch(url + "/api/companies"));
+  assert.equal(list.agentConfigured, false);
+  assert.equal(list.companies[0].company.id, "dfdv");
+  assert.ok(list.companies[0].holdings);
+  assert.equal(list.companies[0].holdings.status, "reported");
+  assert.equal(list.companies[0].holdings.value, "2600948");
+  assert.equal(list.companies[0].insightCount, 4);
+  assert.equal(list.companies.length, 24);
+  assert.equal(list.companies.find(entry => entry.company.id === "upxi-us")?.company.coingeckoEntityId, "upexi");
+  assert.equal(list.companies.find(entry => entry.company.id === "hsdt-us")?.company.coingeckoEntityId, "solana-company");
+  const next = list.companies[1];
+  assert.ok(next);
+  const unstarted = await body<CompanyReportResponse>(await fetch(url + "/api/companies/" + next.company.id + "/report"));
+  assert.equal(unstarted.report, null);
+  assert.equal(unstarted.lastRunStatus, "never_run");
+
+  const feed = await body<FeedJson>(await fetch(url + "/api/insights"));
+  assert.equal(feed.items[0].company.id, "dfdv");
+  assert.equal(feed.items.length, 4);
+  for (const id of feed.items[0].insight.figureIds) assert.deepEqual(feed.items[0].figures[id], fixture.figures[id]);
+
+  for (const path of ["/health", "/api/companies", "/api/companies/dfdv/report", "/api/reports/dfdv", "/api/insights"]) {
+    const head = await fetch(url + path, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), "");
+    assert.equal(head.headers.get("access-control-allow-origin"), "*");
+    const preflight = await fetch(url + path, { method: "OPTIONS" });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, HEAD, OPTIONS");
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+    assert.equal((await fetch(url + path, { method: "POST" })).status, 405);
+  }
+  for (const path of ["/api", "/api/other", "/api/reports/sample", "/api/companies/unknown/report"]) {
+    const result = await fetch(url + path);
+    assert.equal(result.status, 404);
+    assert.equal(result.headers.get("access-control-allow-origin"), "*");
+  }
+  assert.equal((await fetch(url + "/admin/runs/dfdv", { method: "POST" })).status, 404);
+});
+
+test("the insights feed includes figures named by checks and the inputs to check calculations", async (t) => {
+  const report = structuredClone(fixture);
+  const [gross] = report.insights;
+  const cross = gross.checks.find(check => check.check === "cross_source");
+  assert.ok(cross);
+  const [comparison, checkOnly] = cross.evidence.comparisons;
+  const { differenceFigureId: comparisonOnlyId } = comparison;
+  const { differenceFigureId: checkOnlyId, otherFigureId: inputOnlyId } = checkOnly;
+  assert.ok(comparisonOnlyId && checkOnlyId && inputOnlyId);
+  cross.figureIds = [checkOnlyId];
+  cross.evidence.comparisons = [comparison];
+  assert.ok(isReport(report));
+
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl));
+  const { url } = await listen(t, createHandler({ ...deps, store: await createStore(report) }));
+  const response = await fetch(url + "/api/insights");
+  assert.equal(response.status, 200);
+  const feed = await body<FeedJson>(response);
+  const evidence = feed.items[0].figures;
+  for (const id of [comparisonOnlyId, checkOnlyId, inputOnlyId]) {
+    assert.deepEqual(evidence[id], report.figures[id], "missing figure " + id);
+  }
+});
+
+test("admin trigger requires a token, gives no CORS and locks the company until completion", async (t) => {
+  const waiting = Promise.withResolvers<void>();
+  const script = new ScriptedModel(i => i === 0 ?
+    [{ name: "coingecko_sol_price", arguments: {} }] : [{ name: "submit_report", arguments: { insights: [
+      { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+    ] } }]);
+  const model: AgentModel = { identity: script.identity, next: async (conversation) => {
+    await waiting.promise;
+    return script.next(conversation);
+  } };
+  t.after(() => waiting.resolve());
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl), model);
+  const { url } = await listen(t, createHandler({ ...deps, adminToken: "admin-private-secret" }));
+  assert.equal((await body<DirectoryJson>(await fetch(url + "/api/companies"))).agentConfigured, true);
+  const post = (id: string, token = "admin-private-secret") => fetch(url + "/admin/runs/" + id,
+    { method: "POST", headers: { authorization: "Bearer " + token, origin: "https://outside.example" } });
+  const wrongToken = await post("dfdv", "wrong");
+  assert.equal(wrongToken.status, 401);
+  assert.equal(wrongToken.headers.get("access-control-allow-origin"), null);
+  assert.equal(wrongToken.headers.get("www-authenticate"), "Bearer");
+  assert.equal((await post("unknown")).status, 404);
+  assert.equal((await fetch(url + "/admin/runs/dfdv", { method: "OPTIONS" })).status, 405);
+  assert.equal((await post("dfdv")).status, 202);
+  assert.equal((await post("dfdv")).status, 409);
+  const running = await body<CompanyReportResponse>(await fetch(url + "/api/reports/dfdv"));
+  assert.equal(running.lastRunStatus, "running");
+  assert.equal(running.usingFixture, true);
+  waiting.resolve();
+});
+
+test("a SOL holder keeps its report and route when the CoinGecko entity list recovers", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "census-holder-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fixtureTime = Date.parse(fixture.generatedAt);
+  let clock = fixtureTime;
+  let entitiesOnline = false;
+  let holdingsOnline = true;
+  const script = new ScriptedModel(i => {
+    if (i === 0) return [{ name: "coingecko_treasury", arguments: { entityId: "new-treasury" } }];
+    if (i === 1) return [{ name: "coingecko_sol_price", arguments: {} }];
+    return [{ name: "submit_report", arguments: { insights: [
+      { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+    ] } }];
+  });
+  const services = createServices(config, { now: () => clock, fetch: async input => {
+    const { pathname } = new URL(String(input));
+    switch (pathname) {
+      case "/api/v3/entities/list":
+        return entitiesOnline ? Response.json([{ id: "new-treasury", symbol: "NEW.V" }])
+          : new Response(null, { status: 503 });
+      case "/api/v3/companies/public_treasury/solana":
+        return holdingsOnline ? Response.json({ companies: [{ name: "New Treasury", symbol: "NEW.V", total_holdings: 200 }] })
+          : new Response(null, { status: 503 });
+      case "/api/v3/simple/price":
+        return Response.json({ solana: { usd: 60, last_updated_at: fixtureTime / 1000 } });
+      default:
+        assert.fail("Unexpected upstream route " + pathname);
+    }
+  } });
+  const directory = createDirectory(config, services);
+  const store = await createStore(fixture, root);
+  const runner = createRunner({ config, directory, store, services, model: script });
+  const { url } = await listen(t, createHandler({ directory, store, runner }));
+  const listings = await body<DirectoryJson>(await fetch(url + "/api/companies"));
+  const holder = listings.companies.find(entry => entry.company.ticker === "NEW");
+  assert.ok(holder);
+  assert.equal(holder.company.coingeckoEntityId, undefined);
+  assert.equal(holder.holdings?.value, "200");
+  const reportUrl = url + "/api/companies/" + holder.company.id + "/report";
+  assert.deepEqual((await body<CompanyReportResponse>(await fetch(reportUrl))).company, holder.company);
+  const run = await runner.run(holder.company.id, "on_demand");
+  assert.equal(run.status, "accepted");
+  const result = await run.finished;
+  assert.equal(result.lastRunStatus, "completed");
+  assert.deepEqual(result.unavailableTools, []);
+  assert.deepEqual(result.report?.toolCalls.map(call => [call.function, call.status]),
+    [["coingecko_treasury", "invalid"], ["coingecko_sol_price", "ok"]]);
+  assert.equal((await body<CompanyReportResponse>(await fetch(reportUrl))).lastRunStatus, "completed");
+
+  entitiesOnline = true;
+  clock += 16_000;
+  const reopened = await createStore(fixture, root);
+  const recovered = await listen(t, createHandler({ directory, store: reopened, runner }));
+  const after = await body<DirectoryJson>(await fetch(recovered.url + "/api/companies"));
+  const matches = after.companies.filter(entry => entry.company.ticker === "NEW");
+  assert.deepEqual(matches.map(entry => [entry.company.id, entry.company.coingeckoEntityId, entry.lastRunStatus]),
+    [[holder.company.id, "new-treasury", "completed"]]);
+  assert.equal(holder.company.id, "new-v");
+  const report = await body<CompanyReportResponse>(await fetch(recovered.url + "/api/companies/new-v/report"));
+  assert.equal(report.company.coingeckoEntityId, "new-treasury");
+  assert.equal(report.report?.reportId, result.report?.reportId);
+
+  holdingsOnline = false;
+  clock += 300_000;
+  const cached = await body<DirectoryJson>(await fetch(recovered.url + "/api/companies"));
+  assert.deepEqual(cached.companies, after.companies);
+});
+
+test("configured admin endpoint returns 503 when the model key is absent", async (t) => {
+  const { url } = await listen(t, createHandler({
+    ...await dependencies(async () => new Response(null, { status: 503 })), adminToken: "private-admin",
+  }));
+  const post = await fetch(url + "/admin/runs/dfdv", { method: "POST", headers: { authorization: "Bearer private-admin" } });
+  assert.equal(post.status, 503);
+  assert.equal(post.headers.get("access-control-allow-origin"), null);
+  assert.doesNotMatch(await post.text(), /private-admin/);
+});
+
+test("unexpected API failures return generic JSON", async (t) => {
+  const deps = await dependencies(async () => new Response(null, { status: 503 }));
+  deps.directory.list = async () => { throw new Error("private upstream error text"); };
+  const { url } = await listen(t, createHandler(deps));
+  const response = await fetch(url + "/api/companies");
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.deepEqual(await response.json(), { error: "Internal server error" });
+});

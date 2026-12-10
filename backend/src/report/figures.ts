@@ -1,0 +1,57 @@
+import type { CheckResult, Figure, FigureId, MeasureId, ToolId } from "./types.ts";
+
+export const measureLabels: Record<MeasureId, string> = {
+  sol_holdings: "SOL holdings",
+  adjusted_common_shares: "Adjusted common shares",
+  gross_sol_per_adjusted_share: "Gross SOL per adjusted share",
+  net_sol_per_share_constant_price: "Company-reported net SOL per share at a constant SOL price",
+  coingecko_sol_per_share: "CoinGecko-reported SOL per share",
+  implied_share_count: "CoinGecko-implied share count",
+  sol_usd_price: "SOL/USD quote",
+  gross_treasury_usd: "Estimated gross treasury value in USD",
+  pool_total_sol: "Pool-wide SOL",
+  pool_validator_concentration: "Pool-wide validator concentration",
+  pool_validator_count: "Pool-wide validator count",
+  relative_difference: "Relative difference",
+  other: "Other disclosed measure",
+};
+export const perShareMeasures = new Set<MeasureId>([
+  "gross_sol_per_adjusted_share", "net_sol_per_share_constant_price", "coingecko_sol_per_share",
+]);
+const measureDependencies: Partial<Record<MeasureId, ToolId[]>> = {
+  net_sol_per_share_constant_price: ["sec_filing"],
+  gross_treasury_usd: ["coingecko_price"],
+  sol_usd_price: ["coingecko_price"],
+  pool_total_sol: ["solana_stake_pool"],
+  pool_validator_concentration: ["solana_stake_pool"],
+  pool_validator_count: ["solana_stake_pool"],
+  coingecko_sol_per_share: ["coingecko_treasury"],
+  implied_share_count: ["coingecko_treasury"],
+};
+export function requiredTools(measure: MeasureId): ToolId[] {
+  return measureDependencies[measure] ?? [];
+}
+
+export function checkFigureIds(check: CheckResult): FigureId[] {
+  if (check.check !== "cross_source") return check.figureIds;
+  const ids = [...check.figureIds];
+  for (const { filingFigureId, otherFigureId, differenceFigureId } of check.evidence.comparisons) {
+    ids.push(filingFigureId);
+    if (otherFigureId) ids.push(otherFigureId);
+    if (differenceFigureId) ids.push(differenceFigureId);
+  }
+  return ids;
+}
+
+export function reachable(ids: Iterable<string>, get: (id: string) => Figure | undefined): Figure[] {
+  const figures = new Map<string, Figure>();
+  function visit(id: string) {
+    if (figures.has(id)) return;
+    const figure = get(id);
+    if (!figure) return;
+    figures.set(id, figure);
+    if (figure.kind === "derived") for (const input of figure.inputs) visit(input.figureId);
+  }
+  for (const id of ids) visit(id);
+  return [...figures.values()];
+}

@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { dfdvFilings, dfdvProfile } from "../src/companies/profiles.ts";
+import { parseConfig } from "../src/config.ts";
+import { filingMatch } from "../src/tools/evidence.ts";
+import { createServices } from "../src/tools/services.ts";
+import { createToolSession } from "../src/tools/session.ts";
+import { replayRecordings } from "../scripts/recordings.ts";
+
+const config = parseConfig({});
+const replay = replayRecordings(config.solanaRpcUrl);
+
+test("filing evidence rejects passages that clip a number and accepts full numeric tokens", () => {
+  const datePassage = "As of September 30, 2026";
+  const claim = { asOf: "2026-09-30", datePassage };
+  const filing = datePassage + ", holdings were 2,633,717 SOL and the SOL price was $120.34.";
+  for (const [passage, value] of [
+    ["holdings were 2,633", "2633"],
+    ["holdings were 2,633,", "2633"],
+    ["717 SOL", "717"],
+    ["price was $12", "12"],
+    ["price was $120", "120"],
+    ["34.", "34"],
+  ]) assert.equal(filingMatch(filing, { ...claim, passage, value }).passageFound, false, passage);
+  assert.deepEqual(filingMatch(filing, { ...claim, passage: "price was $120.34", value: "120.34" }),
+    { passageFound: true, valueFound: true, dateFound: true });
+  assert.equal(filingMatch(filing + " Another company held 717 SOL.", {
+    ...claim, passage: "717 SOL", value: "717",
+  }).passageFound, true);
+});
+
+test("filing evidence requires the cited passage to contain the complete number mention", () => {
+  const datePassage = "As of September 30, 2026";
+  const claim = { asOf: "2026-09-30", datePassage };
+  const filing = datePassage + ", there were 32.8 million shares outstanding, adjusted shares were 32.8M, " +
+    "the net change,−938 SOL, and reserves, $1.2bn, appeared next to the yield of 4.5% and a charge of $-.5. " +
+    "An unrelated count was 938.";
+  const cases: [passage: string, value: string, valueFound: boolean][] = [
+    ["million shares outstanding", "32800000", false],
+    ["there were 32.8", "32.8", false],
+    ["there were 32.8", "32800000", false],
+    ["32.8 million shares", "32800000", true],
+    ["adjusted shares were 32.8", "32.8", false],
+    ["adjusted shares were 32.8", "32800000", false],
+    ["adjusted shares were 32.8M", "32800000", true],
+    ["938 SOL", "938", false],
+    ["938 SOL", "-938", false],
+    ["−938 SOL", "-938", true],
+    ["reserves, $1.2", "1.2", false],
+    ["reserves, $1.2", "1200000000", false],
+    ["1.2bn", "1200000000", false],
+    ["$1.2bn", "1200000000", true],
+    ["the yield of 4.5", "4.5", false],
+    ["the yield of 4.5%", "938", false],
+    ["the yield of 4.5%", "4.5", true],
+    ["charge of $-.5", "5", false],
+    ["charge of $-.5", "-0.5", true],
+  ];
+  for (const [passage, value, valueFound] of cases) {
+    assert.deepEqual(filingMatch(filing, { ...claim, passage, value }),
+      { passageFound: true, valueFound, dateFound: true }, `${passage} with value ${value}`);
+  }
+  assert.equal(filingMatch(filing + " Another balance was 938 SOL.", {
+    ...claim, passage: "938 SOL", value: "938",
+  }).valueFound, true);
+});
+
+test("SEC rejects URLs outside its allowlist before sending a request, and never follows redirects", async () => {
+  const accessed: string[] = [];
+  const session = createToolSession(dfdvProfile(config), createServices(config, {
+    fetch: async (input, init) => {
+      accessed.push(String(input));
+      assert.equal(init?.redirect, "manual");
+      assert.match(new Headers(init?.headers).get("user-agent") ?? "", /research@example\.com/);
+      return new Response(null, { status: 302, headers: { location: "https://unrelated.example/secret" } });
+    },
+  }), () => false);
+  for (const url of [
+    "http://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm",
+    dfdvFilings.earnings.replace("www.sec.gov", "www.sec.gov.unrelated.example"),
+    dfdvFilings.earnings.replace("www.sec.gov", "root@www.sec.gov"),
+    dfdvFilings.earnings + "?key=value", dfdvFilings.earnings + "#section",
+    dfdvFilings.earnings.replace("1805526/", "555/"),
+    dfdvFilings.earnings.replace("dfdv-exx991_3q26", "..%2fdfdv-exx991_3q26"),
+  ]) assert.equal((await session.call("sec_fetch_document", { url }, "agent")).status, "invalid");
+  assert.equal(accessed.length, 0);
+  const result = await session.call("sec_fetch_document", { url: dfdvFilings.earnings }, "agent");
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.error.code, "http_error");
+  assert.deepEqual(accessed, [dfdvFilings.earnings]);
+});
+
+test("the SEC document reader caches a success, classifies timeouts and expires cached failures", async () => {
+  let now = 0;
+  let calls = 0;
+  const secret = "fake-private-transport-data";
+  const services = createServices(config, { now: () => now, timeoutMs: 20, fetch: async (input, init) => {
+    if (String(input) === dfdvFilings.earnings) {
+      calls++;
+      if (calls === 1) return new Promise(() => {});
+      if (calls === 3) return new Response(secret, { status: 403 });
+    }
+    return replay(input, init);
+  } });
+  const first = await services.sec.document(dfdvFilings.earnings);
+  assert.equal(first.status, "unavailable");
+  assert.equal(first.error.code, "timeout");
+  assert.deepEqual(await services.sec.document(dfdvFilings.earnings), first);
+  now += 15_000;
+  const second = await services.sec.document(dfdvFilings.earnings);
+  assert.equal(second.status, "ok");
+  assert.equal(second.data.filingDate, "2026-11-12");
+  assert.match(second.data.text, /2,549,137/);
+  assert.deepEqual(await services.sec.document(dfdvFilings.earnings), second);
+  assert.equal(calls, 2);
+  now += 3_600_000;
+  const third = await services.sec.document(dfdvFilings.earnings);
+  assert.equal(third.status, "unavailable");
+  assert.equal(third.error.code, "unauthorized");
+  assert.doesNotMatch(JSON.stringify(third), new RegExp(secret));
+});
+
+test("treasury history selects the dated balance, preserves attribution and caches treasury reads", async () => {
+  let now = Date.parse("2026-12-10T19:34:05Z");
+  const calls: string[] = [];
+  const session = createToolSession(dfdvProfile(config), createServices(config, {
+    now: () => now,
+    fetch: (input, init) => { calls.push(new URL(String(input)).pathname); return replay(input, init); },
+  }), () => false);
+  const treasury = await session.call("coingecko_treasury", { entityId: "defi-dev" }, "agent");
+  assert.equal(treasury.status, "ok");
+  assert.equal(treasury.figures.length, 2);
+  const [holding, share] = treasury.figures;
+  assert.ok(holding.kind === "input" && share.kind === "input");
+  assert.equal(holding.measuredAt, "2026-11-02");
+  assert.equal(holding.value, "2600948");
+  assert.equal(share.value, "0.07973476639284999");
+  assert.match(holding.attribution?.text ?? "", /CoinGecko/);
+  const history = await session.call("coingecko_holdings_history", { entityId: "defi-dev", asOf: "2026-09-30" }, "agent");
+  assert.equal(history.status, "ok");
+  const [record] = history.figures;
+  assert.ok(record.kind === "input");
+  assert.ok(record.source.recordDate && record.source.recordDate <= "2026-09-30");
+  assert.notEqual(record.value, holding.value);
+  assert.equal(calls.length, 2);
+  now += 300_000;
+  assert.equal((await session.call("coingecko_treasury", { entityId: "defi-dev" }, "agent")).status, "ok");
+  assert.equal(calls.length, 4);
+});
+
+test("the CoinGecko treasury emits no undated figures when transaction history is unavailable", async () => {
+  const session = createToolSession(dfdvProfile(config), createServices(config, {
+    fetch: (input, init) => String(input).endsWith("/transaction_history")
+      ? Promise.resolve(new Response(null, { status: 503 })) : replay(input, init),
+  }), () => false);
+  const result = await session.call("coingecko_treasury", { entityId: "defi-dev" }, "agent");
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.error.code, "http_error");
+  assert.deepEqual([...session.unavailable.keys()], ["coingecko_treasury"]);
+  assert.equal(session.toolCalls[0].status, "unavailable");
+  assert.deepEqual(session.toolCalls[0].figureIds, []);
+  assert.equal(session.figures.size, 0);
+});
+
+test("filing extraction accepts only measures backed by a filing", async () => {
+  const session = createToolSession(dfdvProfile(config), createServices(config, { fetch: replay }), () => false);
+  const document = await session.call("sec_fetch_document", { url: dfdvFilings.earnings }, "agent");
+  assert.equal(document.status, "ok");
+  const data = document.data;
+  assert.ok(data && typeof data === "object" && "documentId" in data);
+  const extract = {
+    documentId: data.documentId, label: "September SOL and equivalents", unit: "SOL", value: "2549137",
+    asOf: "2026-09-30", passage: "Total SOL and SOL equivalents increased to 2,549,137 at September 30",
+  };
+  for (const measure of ["pool_validator_concentration", "coingecko_sol_per_share", "gross_treasury_usd"]) {
+    assert.equal((await session.call("sec_extract_figure", { ...extract, measure }, "agent")).status, "invalid");
+  }
+  const filing = await session.call("sec_extract_figure", { ...extract, measure: "sol_holdings" }, "agent");
+  assert.equal(filing.status, "ok");
+});
+
+test("calculation accepts only derived measures", async () => {
+  const session = createToolSession(dfdvProfile(config), createServices(config, { fetch: replay }), () => false);
+  const quote = await session.call("coingecko_sol_price", {}, "agent");
+  assert.equal(quote.status, "ok");
+  const calculation = { label: "Calculation", unit: "fraction", expression: "price / price",
+    inputs: { price: quote.figures[0].id } };
+  for (const measure of ["pool_validator_concentration", "coingecko_sol_per_share", "adjusted_common_shares"]) {
+    assert.equal((await session.call("calculate", { ...calculation, measure }, "agent")).status, "invalid");
+  }
+  assert.equal((await session.call("calculate", { ...calculation, measure: "relative_difference" }, "agent")).status, "ok");
+});
+
+test("the Solana tool reads only the pool configured on the company profile", async () => {
+  let requests = 0;
+  const services = createServices(config, { fetch: (input, init) => {
+    requests++;
+    return replay(input, init);
+  } });
+  const profile = dfdvProfile(config);
+  const withoutPool = createToolSession({ company: profile.company }, services, () => false);
+  const configured = createToolSession(profile, services, () => false);
+  assert.equal((await withoutPool.call("solana_stake_pool", { poolAddress: config.stakePoolAddress }, "agent")).status, "invalid");
+  assert.equal((await configured.call("solana_stake_pool", { poolAddress: "11111111111111111111111111111111" }, "agent")).status, "invalid");
+  assert.equal(requests, 0);
+  assert.equal((await configured.call("solana_stake_pool", { poolAddress: config.stakePoolAddress }, "agent")).status, "ok");
+});
