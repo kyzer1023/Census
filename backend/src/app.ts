@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { RequestListener, ServerResponse } from "node:http";
 import type { CompanyDirectory } from "./companies/directory.ts";
+import { companyIdPattern } from "./companies/profiles.ts";
 import type { CompanyListItem } from "./report/types.ts";
 import { checkFigureIds, reachable } from "./report/figures.ts";
 import type { Runner } from "./runs/runner.ts";
@@ -69,8 +70,8 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
         return;
       }
       if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-        const adminId = /^\/admin\/runs\/([a-z0-9_-]+)$/.exec(pathname)?.[1];
-        if (!tokenHash || !adminId) return notFound();
+        const adminId = /^\/admin\/runs\/([^/]+)$/.exec(pathname)?.[1];
+        if (!tokenHash || !adminId || !companyIdPattern.test(adminId)) return notFound();
         if (method !== "POST") {
           response.setHeader("Allow", "POST");
           return send(405, { error: "Method not allowed" });
@@ -93,8 +94,8 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
       const directoryRoute = pathname === "/api/companies";
       const insightsRoute = pathname === "/api/insights";
       const reportId = pathname === "/api/reports/dfdv" ? "dfdv" :
-        /^\/api\/companies\/([a-z0-9_-]+)\/report$/.exec(pathname)?.[1];
-      if (api && !health && !directoryRoute && !insightsRoute && !reportId) return notFound();
+        /^\/api\/companies\/([^/]+)\/report$/.exec(pathname)?.[1];
+      if (api && !health && !directoryRoute && !insightsRoute && (!reportId || !companyIdPattern.test(reportId))) return notFound();
       if (method !== "GET" && !head && !(api && method === "OPTIONS")) {
         response.setHeader("Allow", api ? "GET, HEAD, OPTIONS" : "GET, HEAD");
         return send(405, { error: "Method not allowed" });

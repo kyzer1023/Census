@@ -1,7 +1,7 @@
+import { companyIdPattern } from "../companies/profiles.ts";
 import type { InsightReport, RunError, UnavailableTool } from "./types.ts";
 import { measures, units } from "./types.ts";
 import { isRecord } from "../tools/live.ts";
-import { entityIdPattern } from "../tools/coingecko.ts";
 import { isDate } from "../tools/sec.ts";
 
 const listing = <T>(value: unknown, test: (item: unknown) => item is T): value is T[] =>
@@ -113,7 +113,7 @@ export function isReport(value: unknown): value is InsightReport {
     !listing(value.unavailableTools, isUnavailable) || !listing(value.sources, isSource) ||
     !listing(value.toolCalls, isCall) || !Array.isArray(value.droppedInsights)) return false;
   const { company, run, criteria, figures, sources, toolCalls, insights, droppedInsights } = value;
-  if (!text(company.id) || !entityIdPattern.test(company.id) || !text(company.name) || !text(company.ticker) ||
+  if (!text(company.id) || !companyIdPattern.test(company.id) || !text(company.name) || !text(company.ticker) ||
     (company.secCik !== undefined && !text(company.secCik)) ||
     (company.coingeckoEntityId !== undefined && !text(company.coingeckoEntityId)) ||
     !text(run.id) || !member(run.trigger, ["schedule", "on_demand", "fixture"]) || !isInstant(run.startedAt) ||

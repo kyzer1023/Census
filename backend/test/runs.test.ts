@@ -103,7 +103,7 @@ test("scheduler starts DFDV first, runs sequentially, and aborts the active comp
     identity: successful.identity,
     async next(conversation, _tools, signal) {
       if (conversation.input[0].content === "Research Sample Company and submit a report.") {
-        seen.push("abc");
+        seen.push("abc-us");
         startedSample.resolve();
         await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
         sampleStopped.resolve();
@@ -139,11 +139,11 @@ test("scheduler starts DFDV first, runs sequentially, and aborts the active comp
   releaseDfdv.resolve();
   await startedSample.promise;
   assert.equal(store.response(dfdvCompany).lastRunStatus, "completed");
-  assert.deepEqual(seen, ["dfdv", "abc"]);
+  assert.deepEqual(seen, ["dfdv", "abc-us"]);
   stop();
   await sampleStopped.promise;
   await nextTick();
-  const sample = await directory.find("abc");
+  const sample = await directory.find("abc-us");
   assert.ok(sample);
   assert.equal(store.response(sample.company).lastRunError?.code, "run_timeout");
   assert.equal(scheduled.length, 1);

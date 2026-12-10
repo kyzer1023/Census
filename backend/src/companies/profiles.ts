@@ -8,6 +8,8 @@ export interface CompanyProfile {
   stakePool?: { address: string; mint: string };
 }
 
+export const companyIdPattern = /^[a-z0-9][a-z0-9_-]{0,100}$/;
+
 const q3 = "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/";
 export const dfdvCompany: CompanyRef = {
   id: "dfdv", name: "DeFi Development Corp.", ticker: "DFDV", secCik: "1805526", coingeckoEntityId: "defi-dev",

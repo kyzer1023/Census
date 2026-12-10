@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { companyIdPattern } from "../companies/profiles.ts";
 import type {
   CompanyRef, CompanyReportResponse, InsightReport, RunError, UnavailableTool,
 } from "../report/types.ts";
 import { isReport, isInstant, isRunError, isUnavailable } from "../report/validate.ts";
 import { isRecord } from "../tools/live.ts";
-import { entityIdPattern } from "../tools/coingecko.ts";
 import { verifyManually } from "../verify/manual-verifications.ts";
 
 type FinishedRun = {
@@ -29,7 +29,7 @@ export async function createStore(fixture: InsightReport | null, root?: string) 
     await mkdir(root, { recursive: true });
     for (const filename of await readdir(root)) {
       const id = filename.endsWith(".json") && filename.slice(0, -5);
-      if (!id || !entityIdPattern.test(id)) continue;
+      if (!id || !companyIdPattern.test(id)) continue;
       try {
         const saved: unknown = JSON.parse(await readFile(join(root, filename), "utf8"));
         if (!isRecord(saved) || !isFinished(saved.latest) ||
