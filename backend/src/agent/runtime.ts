@@ -147,13 +147,6 @@ async function assemble(
       drop("check_failed", "An insight check failed.", checks);
       continue;
     }
-    const dependencies = new Set(figures.map(figure => figure.tool));
-    if (checks.some(check => check.check === "cross_source" &&
-      check.evidence.unavailableTools.some(tool => dependencies.has(tool)))) {
-      drop("tool_unavailable", "An insight check needs a tool used by the insight.", checks);
-      continue;
-    }
-
     const reportedBy = inputsOf(figures).find(figure => figure.measure === draft.measure && figure.reportedBy)?.reportedBy;
     const withEvidence = reachable([...ids, ...checks.flatMap(check => check.figureIds)], id => session.figures.get(id));
     const sourceIds = [...new Set(inputsOf(withEvidence).map(figure => figure.source.sourceId))];

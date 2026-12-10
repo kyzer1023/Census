@@ -175,16 +175,17 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           const result = await services.gecko.treasury(entityId);
           if (result.status !== "ok") return read(context, result);
           const history = await services.gecko.history(entityId);
-          const latest = history.status === "ok" ? history.data[0] : undefined;
-          const date = latest?.holdings === result.data.holdings ? latest.date : undefined;
-          const timing = { measuredAt: date ?? result.fetchedAt, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury" } as const;
-          const record = date ? { recordDate: date } : {};
+          if (history.status !== "ok") return read(context, history);
+          const latest = history.data[0];
+          if (!latest || latest.holdings !== result.data.holdings) return { recordDate: null };
+          const timing = { measuredAt: latest.date, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury" } as const;
+          const record = { recordDate: latest.date };
           apiInput(context, entry("CoinGecko reported SOL", "sol_holdings", "SOL"), result.data.holdings, timing, link, record);
           if (result.data.solPerShare !== null) {
             apiInput(context, entry("CoinGecko reported SOL per share", "coingecko_sol_per_share", "SOL_per_share"),
               result.data.solPerShare, timing, link, record);
           }
-          return { recordDate: date ?? null };
+          return record;
         }
 
         const result = await services.gecko.history(entityId);

@@ -91,3 +91,17 @@ test("treasury history selects the dated balance, preserves attribution and cach
   assert.equal((await session.call("coingecko_treasury", { entityId: "defi-dev" }, "agent")).status, "ok");
   assert.equal(calls.length, 4);
 });
+
+test("the CoinGecko treasury emits no undated figures when transaction history is unavailable", async () => {
+  const session = createToolSession(dfdvProfile(config), createServices(config, {
+    fetch: (input, init) => String(input).endsWith("/transaction_history")
+      ? Promise.resolve(new Response(null, { status: 503 })) : replay(input, init),
+  }), () => false);
+  const result = await session.call("coingecko_treasury", { entityId: "defi-dev" }, "agent");
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.error.code, "http_error");
+  assert.deepEqual([...session.unavailable.keys()], ["coingecko_treasury"]);
+  assert.equal(session.toolCalls[0].status, "unavailable");
+  assert.deepEqual(session.toolCalls[0].figureIds, []);
+  assert.equal(session.figures.size, 0);
+});

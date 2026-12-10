@@ -122,18 +122,16 @@
         },
         {
           "check": "cross_source",
-          "outcome": "unavailable",
+          "outcome": "pass",
           "figureIds": [
             "f1",
             "f17",
             "f18",
             "f2",
             "f19",
-            "f20",
-            "f4",
-            "f23"
+            "f20"
           ],
-          "summary": "A dated CoinGecko comparison was unavailable.",
+          "summary": "The CoinGecko comparisons were within the tolerance.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [
@@ -152,13 +150,6 @@
                 "filingDate": "2026-09-30",
                 "otherDate": "2026-09-28",
                 "outcome": "pass"
-              },
-              {
-                "filingFigureId": "f4",
-                "filingDate": "2026-09-30",
-                "outcome": "unavailable",
-                "otherDate": "2026-11-02",
-                "otherFigureId": "f23"
               }
             ],
             "unavailableTools": []
@@ -304,8 +295,8 @@
           "outcome": "pass",
           "figureIds": [
             "f6",
-            "f24",
-            "f25"
+            "f23",
+            "f24"
           ],
           "summary": "The CoinGecko comparisons were within the tolerance.",
           "evidence": {
@@ -313,8 +304,8 @@
             "comparisons": [
               {
                 "filingFigureId": "f6",
-                "otherFigureId": "f24",
-                "differenceFigureId": "f25",
+                "otherFigureId": "f23",
+                "differenceFigureId": "f24",
                 "filingDate": "2026-12-04",
                 "otherDate": "2026-11-02",
                 "outcome": "pass"
@@ -713,86 +704,6 @@
         }
       ]
     },
-    "f23": {
-      "label": "CoinGecko-implied common shares",
-      "measure": "implied_share_count",
-      "unit": "shares",
-      "value": "32619998.9999999964764428026819",
-      "exact": false,
-      "id": "f23",
-      "tool": "calculation",
-      "callId": "call-21",
-      "display": "32,619,999",
-      "verification": {
-        "status": "unverified"
-      },
-      "kind": "derived",
-      "formula": "holdings / per_share",
-      "inputs": [
-        {
-          "name": "holdings",
-          "figureId": "f21"
-        },
-        {
-          "name": "per_share",
-          "figureId": "f22"
-        }
-      ]
-    },
-    "f21": {
-      "kind": "input",
-      "label": "CoinGecko reported SOL",
-      "measure": "sol_holdings",
-      "unit": "SOL",
-      "measuredAt": "2026-11-02",
-      "publishedAt": "2026-12-10T19:34:04.473Z",
-      "sourceKind": "coingecko_treasury",
-      "value": "2600948",
-      "source": {
-        "recordDate": "2026-11-02",
-        "sourceId": "cg-treasury-defi-dev",
-        "url": "https://www.coingecko.com/en/treasuries/companies"
-      },
-      "attribution": {
-        "text": "Data powered by CoinGecko",
-        "url": "https://www.coingecko.com/en/api"
-      },
-      "exact": true,
-      "id": "f21",
-      "tool": "coingecko_treasury",
-      "callId": "call-20",
-      "display": "2,600,948 SOL",
-      "verification": {
-        "status": "unverified"
-      }
-    },
-    "f22": {
-      "kind": "input",
-      "label": "CoinGecko reported SOL per share",
-      "measure": "coingecko_sol_per_share",
-      "unit": "SOL_per_share",
-      "measuredAt": "2026-11-02",
-      "publishedAt": "2026-12-10T19:34:04.473Z",
-      "sourceKind": "coingecko_treasury",
-      "value": "0.07973476639284999",
-      "source": {
-        "recordDate": "2026-11-02",
-        "sourceId": "cg-treasury-defi-dev",
-        "url": "https://www.coingecko.com/en/treasuries/companies"
-      },
-      "attribution": {
-        "text": "Data powered by CoinGecko",
-        "url": "https://www.coingecko.com/en/api"
-      },
-      "exact": true,
-      "id": "f22",
-      "tool": "coingecko_treasury",
-      "callId": "call-20",
-      "display": "0.0797",
-      "verification": {
-        "status": "unverified"
-      }
-    },
     "f5": {
       "kind": "input",
       "label": "DFDV's reported net SPS change at a constant SOL price",
@@ -893,7 +804,7 @@
         "status": "unverified"
       }
     },
-    "f24": {
+    "f23": {
       "kind": "input",
       "label": "CoinGecko reported SOL balance",
       "measure": "sol_holdings",
@@ -912,23 +823,23 @@
         "url": "https://www.coingecko.com/en/api"
       },
       "exact": true,
-      "id": "f24",
+      "id": "f23",
       "tool": "coingecko_treasury",
-      "callId": "call-22",
+      "callId": "call-21",
       "display": "2,600,948 SOL",
       "verification": {
         "status": "unverified"
       }
     },
-    "f25": {
+    "f24": {
       "label": "CoinGecko relative difference from the filing",
       "measure": "relative_difference",
       "unit": "fraction",
       "value": "-0.012442111282267608858506817551",
       "exact": false,
-      "id": "f25",
+      "id": "f24",
       "tool": "calculation",
-      "callId": "call-23",
+      "callId": "call-22",
       "display": "-1.24%",
       "verification": {
         "status": "unverified"
@@ -938,7 +849,7 @@
       "inputs": [
         {
           "name": "coingecko",
-          "figureId": "f24"
+          "figureId": "f23"
         },
         {
           "name": "filing",
@@ -1438,28 +1349,6 @@
     },
     {
       "id": "call-21",
-      "function": "calculate",
-      "tool": "calculation",
-      "initiator": "runtime",
-      "arguments": {
-        "label": "CoinGecko-implied common shares",
-        "measure": "implied_share_count",
-        "unit": "shares",
-        "expression": "holdings / per_share",
-        "inputs": {
-          "holdings": "f21",
-          "per_share": "f22"
-        }
-      },
-      "status": "ok",
-      "startedAt": "2026-12-10T19:34:04.473Z",
-      "finishedAt": "2026-12-10T19:34:04.473Z",
-      "figureIds": [
-        "f23"
-      ]
-    },
-    {
-      "id": "call-22",
       "function": "coingecko_holdings_history",
       "tool": "coingecko_treasury",
       "initiator": "runtime",
@@ -1471,11 +1360,11 @@
       "startedAt": "2026-12-10T19:34:04.473Z",
       "finishedAt": "2026-12-10T19:34:04.473Z",
       "figureIds": [
-        "f24"
+        "f23"
       ]
     },
     {
-      "id": "call-23",
+      "id": "call-22",
       "function": "calculate",
       "tool": "calculation",
       "initiator": "runtime",
@@ -1485,7 +1374,7 @@
         "unit": "fraction",
         "expression": "(coingecko - filing) / filing",
         "inputs": {
-          "coingecko": "f24",
+          "coingecko": "f23",
           "filing": "f6"
         }
       },
@@ -1493,7 +1382,7 @@
       "startedAt": "2026-12-10T19:34:04.473Z",
       "finishedAt": "2026-12-10T19:34:04.473Z",
       "figureIds": [
-        "f25"
+        "f24"
       ]
     }
   ],

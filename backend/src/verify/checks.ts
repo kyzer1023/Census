@@ -156,41 +156,43 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     if (!eligible.length) return;
     const comparisons: CrossSourceComparison[] = [];
     const unavailableTools = new Set<ToolId>();
+    const figureIds = new Set<string>();
     for (const filing of eligible) {
       const filingDate = dateKey(filing.measuredAt);
-      const missing: CrossSourceComparison = { filingFigureId: filing.id, filingDate, outcome: "unavailable" };
+      const response = await (filing.measure === "sol_holdings" ? recent(filingDate)
+        : current ??= session.call("coingecko_treasury", { entityId }, "runtime"));
+      if (response.status === "invalid") continue;
+      if (response.status === "unavailable") {
+        unavailableTools.add(response.tool);
+        figureIds.add(filing.id);
+        continue;
+      }
       if (filing.measure === "sol_holdings") {
-        const response = await recent(filingDate);
-        if (response.status === "unavailable") unavailableTools.add(response.tool);
-        const other = response.status === "ok" ? response.figures.find(figure => figure.kind === "input") : undefined;
-        comparisons.push(other ? await compare(filing, other, dateKey(other.measuredAt)) : missing);
+        const other = response.figures.find(figure => figure.kind === "input");
+        if (other) comparisons.push(await compare(filing, other, dateKey(other.measuredAt)));
       } else {
-        current ??= session.call("coingecko_treasury", { entityId }, "runtime");
-        const response = await current;
-        if (response.status === "unavailable") unavailableTools.add(response.tool);
-        const amount = response.status === "ok" ? response.figures.find(figure => figure.measure === "sol_holdings") : undefined;
-        const perShare = response.status === "ok" ? response.figures.find(figure => figure.measure === "coingecko_sol_per_share") : undefined;
+        const amount = response.figures.find(figure => figure.measure === "sol_holdings");
+        const perShare = response.figures.find(figure => figure.measure === "coingecko_sol_per_share");
         const otherDate = amount?.kind === "input" ? amount.source.recordDate : undefined;
-        if (!amount || !perShare || perShare.value === "0") {
-          comparisons.push({ ...missing, otherDate });
-          continue;
-        }
+        if (!amount || !perShare || perShare.value === "0" || otherDate !== filingDate) continue;
         const implied = await session.call("calculate", {
           label: "CoinGecko-implied common shares", measure: "implied_share_count", unit: "shares",
           expression: "holdings / per_share", inputs: { holdings: amount.id, per_share: perShare.id },
         }, "runtime");
-        if (implied.status !== "ok") comparisons.push(missing);
-        else if (otherDate === filingDate) comparisons.push(await compare(filing, implied.figures[0], otherDate));
-        else comparisons.push({ ...missing, otherDate, otherFigureId: implied.figures[0].id });
+        if (implied.status === "ok") comparisons.push(await compare(filing, implied.figures[0], otherDate));
       }
     }
 
-    const outcome = comparisons.some(row => row.outcome === "flag") ? "flag" :
-      comparisons.some(row => row.outcome === "unavailable") ? "unavailable" : "pass";
-    const figureIds = [...new Set(comparisons.flatMap(row => [row.filingFigureId, row.otherFigureId, row.differenceFigureId])
-      .filter((id): id is string => Boolean(id)))];
+    if (!comparisons.length && !unavailableTools.size) return;
+    const outcome = unavailableTools.size ? "unavailable" :
+      comparisons.some(row => row.outcome === "flag") ? "flag" : "pass";
+    for (const row of comparisons) {
+      figureIds.add(row.filingFigureId);
+      if (row.otherFigureId) figureIds.add(row.otherFigureId);
+      if (row.differenceFigureId) figureIds.add(row.differenceFigureId);
+    }
     return {
-      check: "cross_source", outcome, figureIds,
+      check: "cross_source", outcome, figureIds: [...figureIds],
       summary: outcome === "flag" ? "A CoinGecko balance or implied share count differs from the filing beyond the tolerance." :
         outcome === "unavailable" ? "A dated CoinGecko comparison was unavailable." :
         "The CoinGecko comparisons were within the tolerance.",

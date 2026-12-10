@@ -26,6 +26,10 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   const figures = gross.figureIds.map(id => report.figures[id]);
   assert.deepEqual(figures.slice(0, 4).map(figure => figure.value), ["2311523", "2549137", "32800000", "40300000"]);
   assert.deepEqual(figures.slice(4).map(figure => figure.display), ["0.0705", "0.0633", "-10.24%"]);
+  const cross = gross.checks.find(check => check.check === "cross_source");
+  assert.equal(cross?.outcome, "pass");
+  assert.deepEqual(cross.evidence.comparisons.map(row => row.filingFigureId), gross.figureIds.slice(0, 2));
+  assert.ok(cross.evidence.comparisons.some(row => row.otherDate && row.otherDate < row.filingDate));
   assert.equal(net.reportedBy, "DFDV");
   assert.equal(net.measure, "net_sol_per_share_constant_price");
   assert.match(net.claim, /rose 22.8%/);
@@ -47,6 +51,14 @@ test("a CoinGecko treasury outage keeps the DFDV filing insights and reports the
   assert.equal(gross?.checks.find(check => check.check === "cross_source")?.outcome, "unavailable");
   assert.deepEqual(report.unavailableTools.map(item => [item.tool, item.error.code]), [["coingecko_treasury", "rate_limited"]]);
   assert.equal(report.insights.length, 4);
+});
+
+test("filing insights omit the cross-source check when treasury history contains no comparable records", async () => {
+  const report = await generateFixture((input, init) => String(input).endsWith("/transaction_history")
+    ? Promise.resolve(Response.json({ transactions: [] })) : replay(input, init));
+  assert.equal(report.insights.length, 4);
+  assert.ok(report.insights.every(insight => !insight.checks.some(check => check.check === "cross_source")));
+  assert.deepEqual(report.unavailableTools, []);
 });
 
 test("a Solana RPC outage drops only the pool insight and reports the RPC tool", async () => {
@@ -107,7 +119,7 @@ function otherFetch(balance = 200): typeof fetch {
 }
 
 const action = (name: string, args: object) => ({ name, arguments: args });
-function oneCompanyModel(options: { variant?: "holdings" | "compare"; additionalDrafts?: boolean } = {}) {
+function oneCompanyModel(options: { variant?: "holdings" | "compare" | "history"; additionalDrafts?: boolean } = {}) {
   return new ScriptedModel((i, prior) => {
     if (i === 0) return [action("sec_list_filings", { ticker: "SAMPLE", forms: ["8-K"], limit: 1 })];
     if (i === 1) return [action("sec_filing_documents", { cik: "123", accession: "0000000123-26-000012" })];
@@ -126,14 +138,17 @@ function oneCompanyModel(options: { variant?: "holdings" | "compare"; additional
     if (i === 9) return [
       action("calculate", { label: "Gross SOL per adjusted share", measure: "gross_sol_per_adjusted_share",
         unit: "SOL_per_share", expression: "sol / shares", inputs: { sol: "f1", shares: "f2" } }),
-      action("coingecko_treasury", { entityId: "sample" }),
+      options.variant === "history" ? action("coingecko_holdings_history", { entityId: "sample", asOf })
+        : action("coingecko_treasury", { entityId: "sample" }),
     ];
     const period = { kind: "historical", dates: [asOf] };
     const make = (claim: string, figureIds: string[], measure = "gross_sol_per_adjusted_share", periodKind = period) =>
       ({ claim, figureIds, measure, period: periodKind });
     const primary = options.variant === "compare"
       ? make("Gross SOL per adjusted share was {f6} and CoinGecko's SOL per share was {f8}.", ["f6", "f8"])
-      : make("Gross SOL per adjusted share was {f6}.", ["f6"]);
+      : options.variant === "history"
+        ? make("Gross SOL per adjusted share was {f6} and CoinGecko reported {f7}.", ["f6", "f7"])
+        : make("Gross SOL per adjusted share was {f6}.", ["f6"]);
     const extra = options.additionalDrafts ? [
       make("The missing value is {f200}.", ["f6"]),
       make("Gross SOL per share was 12.", ["f6"]),
@@ -187,6 +202,21 @@ test("source disagreement and mixed per-share measures remain published with evi
   assert.equal(result.report.figures[comparison.filingFigureId].value, "200");
   assert.equal(result.report.figures[comparison.otherFigureId].value, "250");
   assert.equal(result.report.figures[comparison.differenceFigureId].display, "25%");
+});
+
+test("a cross-check outage keeps an insight that cites a successful call from the same tool", async () => {
+  const upstream = otherFetch(250);
+  const result = await runAgent({ config, profile: other, model: oneCompanyModel({ variant: "history" }),
+    services: createServices(config, { now: () => now, fetch: (input, init) =>
+      String(input).endsWith("/public_treasury/sample") ? Promise.resolve(new Response(null, { status: 503 }))
+        : upstream(input, init) }), trigger: "schedule" });
+  assert.equal(result.status, "completed");
+  const [insight] = result.report.insights;
+  assert.equal(result.report.figures[insight.figureIds[1]].value, "250");
+  const cross = insight.checks.find(check => check.check === "cross_source");
+  assert.equal(cross?.outcome, "unavailable");
+  assert.deepEqual(cross.evidence.comparisons.map(row => row.outcome), ["flag"]);
+  assert.deepEqual(result.report.unavailableTools.map(item => item.tool), ["coingecko_treasury"]);
 });
 
 test("a stale quote remains in the report with its measurement time and limit", async () => {
