@@ -186,8 +186,8 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     }
 
     if (!comparisons.length && !unavailableTools.size) return;
-    const outcome = unavailableTools.size ? "unavailable" :
-      comparisons.some(row => row.outcome === "flag") ? "flag" : "pass";
+    const outcome = comparisons.some(row => row.outcome === "flag") ? "flag" :
+      unavailableTools.size ? "unavailable" : "pass";
     for (const row of comparisons) {
       figureIds.add(row.filingFigureId);
       if (row.otherFigureId) figureIds.add(row.otherFigureId);

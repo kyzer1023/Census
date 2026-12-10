@@ -204,7 +204,7 @@ test("source disagreement and mixed per-share measures remain published with evi
   assert.equal(result.report.figures[comparison.differenceFigureId].display, "25%");
 });
 
-test("a cross-check outage keeps an insight that cites a successful call from the same tool", async () => {
+test("a cross-check outage keeps the insight and its completed disagreement", async () => {
   const upstream = otherFetch(250);
   const result = await runAgent({ config, profile: other, model: oneCompanyModel({ variant: "history" }),
     services: createServices(config, { now: () => now, fetch: (input, init) =>
@@ -214,8 +214,9 @@ test("a cross-check outage keeps an insight that cites a successful call from th
   const [insight] = result.report.insights;
   assert.equal(result.report.figures[insight.figureIds[1]].value, "250");
   const cross = insight.checks.find(check => check.check === "cross_source");
-  assert.equal(cross?.outcome, "unavailable");
+  assert.equal(cross?.outcome, "flag");
   assert.deepEqual(cross.evidence.comparisons.map(row => row.outcome), ["flag"]);
+  assert.deepEqual(cross.evidence.unavailableTools, ["coingecko_treasury"]);
   assert.deepEqual(result.report.unavailableTools.map(item => item.tool), ["coingecko_treasury"]);
 });
 
