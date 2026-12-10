@@ -247,10 +247,18 @@ test("claims reject spelled-out numbers and accept placeholders, dates and words
     "The quote of {f1} was double the opening price.",
     "The quote of {f1} rose by half a percent.",
     "CoinGecko quoted SOL at two{f1}million dollars.",
+    "The SOL quote tripled before rising to {f1}.",
+    "The SOL quote fell by a quarter to {f1}.",
+    "The SOL quote halved to {f1}.",
+    "The SOL quote rose threefold to {f1}.",
   ];
-  const supported = "CoinGecko published the standalone quote of {f1} on December 10, 2026.";
+  const supported = [
+    "CoinGecko published the standalone quote of {f1} on December 10, 2026.",
+    "CoinGecko used the quote of {f1} to report a percent change.",
+    "CoinGecko reported the first quote at {f1}.",
+  ];
   const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
-    [action("submit_report", { insights: [supported, ...unbacked].map(claim => ({
+    [action("submit_report", { insights: [...supported, ...unbacked].map(claim => ({
       claim, measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" },
     })) })]);
   const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
@@ -259,7 +267,7 @@ test("claims reject spelled-out numbers and accept placeholders, dates and words
     }) }),
   });
   assert.equal(result.status, "completed");
-  assert.deepEqual(result.report.insights.map(insight => insight.claim), [supported.replace("{f1}", "$60")]);
+  assert.deepEqual(result.report.insights.map(insight => insight.claim), supported.map(claim => claim.replace("{f1}", "$60")));
   assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
     unbacked.map(claim => [claim, "unbacked_number"]));
 });

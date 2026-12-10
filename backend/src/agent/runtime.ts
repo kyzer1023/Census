@@ -38,9 +38,13 @@ const numberWords = [
   "zero|one|two|three|four|five|six|seven|eight|nine|ten",
   "eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen",
   "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety",
-  "hundred|thousand|million|billion|trillion|dozen|half|twice|double|triple|percent",
+  "hundred|thousand|million|billion|trillion|dozen",
 ].join("|");
-const spelledNumber = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(?:${numberWords})(?![\p{L}\p{M}\p{N}_])`, "iu");
+const quantityWords = [
+  `(?:${numberWords})(?:fold)?`, "half|halv(?:e[ds]?|ing)|quarters?|twice",
+  "(?:doubl|tripl|quadrupl)(?:e[ds]?|ing)",
+].join("|");
+const spelledNumber = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(?:${quantityWords})(?![\p{L}\p{M}\p{N}_])`, "iu");
 const sentenceSegmenter = new Intl.Segmenter("en", { granularity: "sentence" });
 
 function parsePeriod(period: unknown): Period | undefined {
@@ -73,7 +77,7 @@ function instructions(profile: CompanyProfile) {
     "Use CoinGecko entity tools only when the company has a coingeckoEntityId. Use the Solana stake pool tool only for the pool in the company profile.",
     "For DFDV reproduce the August 12, 2026 and September 30, 2026 benchmark using the supplied filings. Report DFDV's net constant-price SOL per share change in a separate insight.",
     "In each insight claim, write one sentence and replace each numerical figure with a placeholder such as {f1}. The only other allowed digits are dates (YYYY-MM-DD or Month D, YYYY).",
-    "Do not spell out numbers, magnitudes, or multipliers in claims. Use placeholders for those quantities too.",
+    "Do not spell out numbers, magnitudes, fractions, or multipliers in claims. Use placeholders for those quantities too.",
     "Identify the measure and attribute company-reported net figures. Gross and net per-share measures use different inputs.",
     "For historical insights set dates to their measurement dates. For current insights use fresh data with source timestamps.",
     "Use submit_report to finish. Provide no chat, recommendations, or actions. Verification status comes from Census.",
