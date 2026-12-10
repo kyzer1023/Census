@@ -154,7 +154,7 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
   const feed = await body<FeedJson>(await fetch(url + "/api/insights"));
   assert.equal(feed.items[0].company.id, "dfdv");
   assert.equal(feed.items.length, 4);
-  assert.deepEqual(Object.keys(feed.items[0].figures).sort(), feed.items[0].insight.figureIds.sort());
+  for (const id of feed.items[0].insight.figureIds) assert.deepEqual(feed.items[0].figures[id], fixture.figures[id]);
 
   for (const path of ["/health", "/api/companies", "/api/companies/dfdv/report", "/api/reports/dfdv", "/api/insights"]) {
     const head = await fetch(url + path, { method: "HEAD" });
@@ -173,6 +173,30 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
     assert.equal(result.headers.get("access-control-allow-origin"), "*");
   }
   assert.equal((await fetch(url + "/admin/runs/dfdv", { method: "POST" })).status, 404);
+});
+
+test("the insights feed includes figures named by checks and the inputs to check calculations", async (t) => {
+  const report = structuredClone(fixture);
+  const [gross] = report.insights;
+  const cross = gross.checks.find(check => check.check === "cross_source");
+  assert.ok(cross);
+  const [comparison, checkOnly] = cross.evidence.comparisons;
+  const { differenceFigureId: comparisonOnlyId } = comparison;
+  const { differenceFigureId: checkOnlyId, otherFigureId: inputOnlyId } = checkOnly;
+  assert.ok(comparisonOnlyId && checkOnlyId && inputOnlyId);
+  cross.figureIds = [checkOnlyId];
+  cross.evidence.comparisons = [comparison];
+  assert.ok(isReport(report));
+
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl));
+  const { url } = await listen(t, createHandler({ ...deps, store: await createStore(report) }));
+  const response = await fetch(url + "/api/insights");
+  assert.equal(response.status, 200);
+  const feed = await body<FeedJson>(response);
+  const evidence = feed.items[0].figures;
+  for (const id of [comparisonOnlyId, checkOnlyId, inputOnlyId]) {
+    assert.deepEqual(evidence[id], report.figures[id], "missing figure " + id);
+  }
 });
 
 test("admin trigger requires a token, gives no CORS and locks the company until completion", async (t) => {

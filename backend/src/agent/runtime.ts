@@ -5,7 +5,7 @@ import type {
   DroppedInsight, Figure, Insight, InsightDraft, InsightReport, Period, RunError, RunErrorCode, Trigger, UnavailableTool,
 } from "../report/types.ts";
 import { measures } from "../report/types.ts";
-import { measureLabels, reachable, requiredTools } from "../report/figures.ts";
+import { checkFigureIds, measureLabels, reachable, requiredTools } from "../report/figures.ts";
 import { isRecord } from "../tools/live.ts";
 import { acceptsShape, isFunction, modelTools } from "../tools/schema.ts";
 import { createToolSession } from "../tools/session.ts";
@@ -150,14 +150,14 @@ async function assemble(
       if (cross) checks.push(cross);
     }
     signal.throwIfAborted();
-    for (const id of ids) requiredIds.add(id);
-    for (const check of checks) for (const id of check.figureIds) requiredIds.add(id);
+    const evidenceIds = [...ids, ...checks.flatMap(checkFigureIds)];
+    for (const id of evidenceIds) requiredIds.add(id);
     if (checks.some(check => check.outcome === "fail")) {
       drop("check_failed", "An insight check failed.", checks);
       continue;
     }
     const reportedBy = inputsOf(figures).find(figure => figure.measure === draft.measure && figure.reportedBy)?.reportedBy;
-    const withEvidence = reachable([...ids, ...checks.flatMap(check => check.figureIds)], id => session.figures.get(id));
+    const withEvidence = reachable(evidenceIds, id => session.figures.get(id));
     const sourceIds = [...new Set(inputsOf(withEvidence).map(figure => figure.source.sourceId))];
     insights.push({
       ...draft, id: "insight-" + (insights.length + 1), figureIds: ids, checks, sourceIds,

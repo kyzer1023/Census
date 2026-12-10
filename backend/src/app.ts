@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { RequestListener, ServerResponse } from "node:http";
 import type { CompanyDirectory } from "./companies/directory.ts";
 import type { CompanyListItem } from "./report/types.ts";
-import { reachable } from "./report/figures.ts";
+import { checkFigureIds, reachable } from "./report/figures.ts";
 import type { Runner } from "./runs/runner.ts";
 import type { ReportStore } from "./runs/store.ts";
 import { serveStatic } from "./static.ts";
@@ -130,10 +130,11 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
       } else if (insightsRoute) {
         const items = (await companies()).flatMap(({ company }) => {
           const { usingFixture, report } = store.response(company);
-          return report?.insights.map(insight => ({
-            company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture, insight,
-            figures: Object.fromEntries(reachable(insight.figureIds, id => report.figures[id]).map(figure => [figure.id, figure])),
-          })) ?? [];
+          return report?.insights.map(insight => {
+            const ids = [...insight.figureIds, ...insight.checks.flatMap(checkFigureIds)];
+            const figures = Object.fromEntries(reachable(ids, id => report.figures[id]).map(figure => [figure.id, figure]));
+            return { company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture, insight, figures };
+          }) ?? [];
         });
         send(200, { items });
       } else if (!staticDir || !await serveStatic(staticDir, pathname, head, response)) {

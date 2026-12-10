@@ -1,4 +1,4 @@
-import type { Figure, MeasureId, ToolId } from "./types.ts";
+import type { CheckResult, Figure, FigureId, MeasureId, ToolId } from "./types.ts";
 
 export const measureLabels: Record<MeasureId, string> = {
   sol_holdings: "SOL holdings",
@@ -30,6 +30,17 @@ const measureDependencies: Partial<Record<MeasureId, ToolId[]>> = {
 };
 export function requiredTools(measure: MeasureId): ToolId[] {
   return measureDependencies[measure] ?? [];
+}
+
+export function checkFigureIds(check: CheckResult): FigureId[] {
+  if (check.check !== "cross_source") return check.figureIds;
+  const ids = [...check.figureIds];
+  for (const { filingFigureId, otherFigureId, differenceFigureId } of check.evidence.comparisons) {
+    ids.push(filingFigureId);
+    if (otherFigureId) ids.push(otherFigureId);
+    if (differenceFigureId) ids.push(differenceFigureId);
+  }
+  return ids;
 }
 
 export function reachable(ids: Iterable<string>, get: (id: string) => Figure | undefined): Figure[] {

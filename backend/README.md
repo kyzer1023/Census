@@ -7,7 +7,7 @@ The report JSON uses schema version 2. The implementation types and offline fixt
 - `GET /api/companies` returns `agentConfigured` and an array of company summaries. `holdings` is CoinGecko's reported SOL balance with its fetch time and attribution, or `null` when unavailable.
 - `GET /api/companies/{id}/report` returns the company, `report`, `usingFixture`, `lastRunStatus`, `lastRunAt`, `lastRunFinishedAt`, `lastRunError`, and `unavailableTools`. A known company without a report has `report: null`. An unknown company returns HTTP 404.
 - `GET /api/reports/dfdv` returns the same envelope as `GET /api/companies/dfdv/report`.
-- `GET /api/insights` returns an `items` array sorted by company with DFDV first. Each item contains an insight and the figures it cites directly or through a formula. Open the company report for full check evidence and source links.
+- `GET /api/insights` returns an `items` array sorted by company with DFDV first. Each item contains an insight, its cited figures, the figures named by its checks, and their formula inputs. The company report includes the full trace and source links.
 - `POST /admin/runs/{id}` accepts a bearer token when `AGENT_ADMIN_TOKEN` is set. A request returns HTTP 202 when accepted, 401 for invalid authorization, 404 for an unknown company, 409 while a run is in progress, or 503 without a configured model.
 
 Census reads up to ten pages of 250 CoinGecko entities. A SOL holder without a matching entity still has reported holdings and a company ID derived from its symbol. Its runs skip CoinGecko tools that require an entity ID.
