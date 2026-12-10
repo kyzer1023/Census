@@ -37,9 +37,10 @@ export function filingMatch(text: string, claim: {
   const target = serialize(decimal(value)).value;
   let valueFound = false;
   for (const match of normalized.matchAll(numeric)) {
-    while (span && span.end <= match.index) span = spans.next().value;
+    const matchEnd = match.index + match[0].length;
+    while (span && span.end < matchEnd) span = spans.next().value;
     if (!span) break;
-    if (span.start >= match.index + match[0].length) continue;
+    if (span.start > match.index) continue;
     const raw = match[0].replace(/[$€£,%+\s]/g, "").replace(/^-?\./, prefix => prefix.replace(".", "0."));
     const suffix = /[a-z]+$/i.exec(raw)?.[0];
     const number = suffix ? raw.slice(0, -suffix.length) + "e" + scales[suffix.toLowerCase()] : raw;

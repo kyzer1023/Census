@@ -29,24 +29,36 @@ test("filing evidence rejects passages that clip a number and accepts full numer
   }).passageFound, true);
 });
 
-test("filing evidence uses complete number mentions that overlap the cited passage", () => {
+test("filing evidence requires the cited passage to contain the complete number mention", () => {
   const datePassage = "As of September 30, 2026";
   const claim = { asOf: "2026-09-30", datePassage };
-  const filing = datePassage + ", issued shares were 32.8 million, adjusted shares were 32.8M, " +
+  const filing = datePassage + ", there were 32.8 million shares outstanding, adjusted shares were 32.8M, " +
     "the net change,−938 SOL, and reserves, $1.2bn, appeared next to the yield of 4.5% and a charge of $-.5. " +
     "An unrelated count was 938.";
-  for (const [passage, wrongValue, fullValue] of [
-    ["issued shares were 32.8", "32.8", "32800000"],
-    ["adjusted shares were 32.8", "32.8", "32800000"],
-    ["938 SOL", "938", "-938"],
-    ["reserves, $1.2", "1.2", "1200000000"],
-    ["the yield of 4.5%", "938", "4.5"],
-    ["charge of $-.5", "5", "-0.5"],
-  ]) {
-    assert.deepEqual(filingMatch(filing, { ...claim, passage, value: wrongValue }),
-      { passageFound: true, valueFound: false, dateFound: true }, passage);
-    assert.deepEqual(filingMatch(filing, { ...claim, passage, value: fullValue }),
-      { passageFound: true, valueFound: true, dateFound: true }, passage);
+  const cases: [passage: string, value: string, valueFound: boolean][] = [
+    ["million shares outstanding", "32800000", false],
+    ["there were 32.8", "32.8", false],
+    ["there were 32.8", "32800000", false],
+    ["32.8 million shares", "32800000", true],
+    ["adjusted shares were 32.8", "32.8", false],
+    ["adjusted shares were 32.8", "32800000", false],
+    ["adjusted shares were 32.8M", "32800000", true],
+    ["938 SOL", "938", false],
+    ["938 SOL", "-938", false],
+    ["−938 SOL", "-938", true],
+    ["reserves, $1.2", "1.2", false],
+    ["reserves, $1.2", "1200000000", false],
+    ["1.2bn", "1200000000", false],
+    ["$1.2bn", "1200000000", true],
+    ["the yield of 4.5", "4.5", false],
+    ["the yield of 4.5%", "938", false],
+    ["the yield of 4.5%", "4.5", true],
+    ["charge of $-.5", "5", false],
+    ["charge of $-.5", "-0.5", true],
+  ];
+  for (const [passage, value, valueFound] of cases) {
+    assert.deepEqual(filingMatch(filing, { ...claim, passage, value }),
+      { passageFound: true, valueFound, dateFound: true }, `${passage} with value ${value}`);
   }
   assert.equal(filingMatch(filing + " Another balance was 938 SOL.", {
     ...claim, passage: "938 SOL", value: "938",
