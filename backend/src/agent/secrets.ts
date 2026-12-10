@@ -6,7 +6,7 @@ export function secretDetector(config: Config) {
     config.llmApiKey, ...Object.values(config.llmHttpHeaders),
     config.coinGeckoApiKey, config.agentAdminToken, ...rpc.searchParams.values(),
     ...(rpc.search ? [rpc.href] : []),
-  ].filter((value): value is string => Boolean(value));
+  ].filter((value): value is string => value !== undefined && value.length >= 8);
   return function containsSecret(value: unknown): boolean {
     if (typeof value === "string") return secrets.some(secret => value.includes(secret));
     if (Array.isArray(value)) return value.some(containsSecret);

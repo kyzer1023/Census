@@ -10,6 +10,20 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", {
   year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
 });
 
+function cutsNumber(text: string, offset: number): boolean {
+  const before = text.slice(Math.max(0, offset - 2), offset);
+  const after = text.slice(offset, offset + 2);
+  return (/\d$/.test(before) && /^[.,]?\d/.test(after)) || (/\d[.,]$/.test(before) && /^\d/.test(after));
+}
+
+function containsPassage(text: string, passage: string): boolean {
+  if (!passage) return false;
+  for (let start = text.indexOf(passage); start !== -1; start = text.indexOf(passage, start + 1)) {
+    if (!cutsNumber(text, start) && !cutsNumber(text, start + passage.length)) return true;
+  }
+  return false;
+}
+
 export function filingMatch(text: string, claim: {
   value: string; asOf: string; passage: string; datePassage?: string;
 }): FilingMatch {
@@ -17,7 +31,7 @@ export function filingMatch(text: string, claim: {
   const normalized = normalizePassage(text);
   const passage = normalizePassage(claim.passage);
   const normalizedDate = datePassage && normalizePassage(datePassage);
-  const passageFound = normalized.includes(passage) && (!normalizedDate || normalized.includes(normalizedDate));
+  const passageFound = containsPassage(normalized, passage) && (!normalizedDate || containsPassage(normalized, normalizedDate));
   const target = serialize(decimal(value)).value;
   const valueFound = Array.from(passage.matchAll(numeric), (match) => match[0]).some((match) => {
     const raw = match.replace(/[$€£,%+\s]/g, "");

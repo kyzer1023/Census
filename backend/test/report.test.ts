@@ -239,6 +239,29 @@ test("a stale quote remains in the report with its measurement time and limit", 
   }]);
 });
 
+test("claims reject spelled-out numbers and accept placeholders, dates and words containing number words", async () => {
+  const unbacked = [
+    "CoinGecko quoted SOL at Two Million dollars.",
+    "The quote of {f1} was twenty-two dollars higher.",
+    "The quote of {f1} was double the opening price.",
+    "The quote of {f1} rose by half a percent.",
+  ];
+  const supported = "CoinGecko published the standalone quote of {f1} on December 10, 2026.";
+  const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
+    [action("submit_report", { insights: [supported, ...unbacked].map(claim => ({
+      claim, measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" },
+    })) })]);
+  const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
+    services: createServices(config, { now: () => now, fetch: async () => Response.json({
+      solana: { usd: 60, last_updated_at: now / 1000 },
+    }) }),
+  });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(insight => insight.claim), [supported.replace("{f1}", "$60")]);
+  assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
+    unbacked.map(claim => [claim, "unbacked_number"]));
+});
+
 test("model errors, unfinished runs and the turn cap produce distinct run outcomes", async () => {
   const services = createServices(config, { fetch: async () => Response.json({}), now: () => now });
   for (const [model, error] of [

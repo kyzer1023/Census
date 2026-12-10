@@ -10,7 +10,7 @@ import { modelTools } from "../src/tools/schema.ts";
 const config = parseConfig({
   LLM_BASE_URL: "http://127.0.0.1:9090/v1/",
   LLM_API_KEY: "private-provider-key",
-  LLM_HTTP_HEADERS: '{"x-authorization-actor":"private-header-value"}',
+  LLM_HTTP_HEADERS: '{"x-authorization-actor":"private-header-value","X-Client-Version":"1"}',
 });
 const signal = new AbortController().signal;
 const reasoning = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "opaque-content" };
@@ -22,7 +22,7 @@ test("provider defaults and validation preserve header values only in configurat
   assert.equal(defaults.llmBaseUrl, "https://codex.dexai.link/v1");
   assert.equal(defaults.llmModel, "gpt-6.2-sol");
   assert.equal(defaults.llmApiKey, undefined);
-  assert.deepEqual(config.llmHttpHeaders, { "x-authorization-actor": "private-header-value" });
+  assert.deepEqual(config.llmHttpHeaders, { "x-authorization-actor": "private-header-value", "x-client-version": "1" });
   for (const raw of [
     "[]", '["private"]', '{"other":{"private":"data"}}', '{"other":123}', '{"other":null}',
     '{"Bad Header":"private"}', '{"x-test":"private\\r\\n"}', '{"x-test":"private\\u0000"}',
@@ -46,6 +46,7 @@ test("stateless Responses requests echo reasoning and calls with matching result
     const headers = new Headers(init?.headers);
     assert.equal(headers.get("authorization"), "Bearer private-provider-key");
     assert.equal(headers.get("x-authorization-actor"), "private-header-value");
+    assert.equal(headers.get("x-client-version"), "1");
     assert.equal(init?.redirect, "manual");
     const request = JSON.parse(String(init?.body));
     assert.equal(request.model, "gpt-6.2-sol");

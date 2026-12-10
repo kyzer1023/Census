@@ -2,12 +2,32 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dfdvFilings, dfdvProfile } from "../src/companies/profiles.ts";
 import { parseConfig } from "../src/config.ts";
+import { filingMatch } from "../src/tools/evidence.ts";
 import { createServices } from "../src/tools/services.ts";
 import { createToolSession } from "../src/tools/session.ts";
 import { replayRecordings } from "../scripts/recordings.ts";
 
 const config = parseConfig({});
 const replay = replayRecordings(config.solanaRpcUrl);
+
+test("filing evidence rejects passages that clip a number and accepts full numeric tokens", () => {
+  const datePassage = "As of September 30, 2026";
+  const claim = { asOf: "2026-09-30", datePassage };
+  const filing = datePassage + ", holdings were 2,633,717 SOL and the SOL price was $120.34.";
+  for (const [passage, value] of [
+    ["holdings were 2,633", "2633"],
+    ["holdings were 2,633,", "2633"],
+    ["717 SOL", "717"],
+    ["price was $12", "12"],
+    ["price was $120", "120"],
+    ["34.", "34"],
+  ]) assert.equal(filingMatch(filing, { ...claim, passage, value }).passageFound, false, passage);
+  assert.deepEqual(filingMatch(filing, { ...claim, passage: "price was $120.34", value: "120.34" }),
+    { passageFound: true, valueFound: true, dateFound: true });
+  assert.equal(filingMatch(filing + " Another company held 717 SOL.", {
+    ...claim, passage: "717 SOL", value: "717",
+  }).passageFound, true);
+});
 
 test("SEC rejects URLs outside its allowlist before sending a request, and never follows redirects", async () => {
   const accessed: string[] = [];
