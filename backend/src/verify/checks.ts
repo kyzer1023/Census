@@ -99,21 +99,23 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
 }
 
 export function poolIdentity(profile: CompanyProfile, figures: Figure[], session: ToolSession): CheckResult | undefined {
-  if (!profile.stakePool) return;
-  const expectedMint = profile.stakePool.mint;
+  const expected = profile.stakePool;
+  if (!expected) return;
   const accounts = new Map<string, PoolIdentity>();
   const figureIds = [];
   for (const fig of figures) {
     const proof = session.proofs.get(fig.id);
     if (proof?.kind !== "pool") continue;
-    accounts.set(proof.account.poolAddress, { ...proof.account, expectedMint });
+    accounts.set(proof.account.poolAddress, { ...proof.account, expectedMint: expected.mint });
     figureIds.push(fig.id);
   }
   if (!accounts.size) return;
-  const matches = [...accounts.values()].every(account => account.mint === account.expectedMint);
+  const correctAddress = [...accounts.keys()].every(address => address === expected.address);
+  const matches = correctAddress && [...accounts.values()].every(account => account.mint === account.expectedMint);
   return {
     check: "pool_identity", outcome: matches ? "pass" : "fail",
-    summary: matches ? "The stake pool account has the expected mint." : "The stake pool account has a different mint from the one expected.",
+    summary: !correctAddress ? "The stake pool account has a different address from the one configured for the company."
+      : matches ? "The stake pool account has the expected mint." : "The stake pool account has a different mint from the one expected.",
     figureIds, evidence: { accounts: [...accounts.values()] },
   };
 }

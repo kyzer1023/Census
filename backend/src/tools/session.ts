@@ -5,7 +5,7 @@ import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
   Figure, DerivedFigure, InputFigure, MeasureId, Unit, ToolCallRecord, UnavailableTool,
 } from "../report/types.ts";
-import { measures, units } from "../report/types.ts";
+import { units } from "../report/types.ts";
 import type { LiveSource } from "./live.ts";
 import type { SourceLink } from "../report/types.ts";
 import { isRecord } from "../tools/live.ts";
@@ -13,7 +13,7 @@ import { isPublicKey } from "../tools/solana-addresses.ts";
 import { coinGeckoAttribution, entityIdPattern, solPriceUrl, treasuryUrl } from "./coingecko.ts";
 import { filingMatch } from "./evidence.ts";
 import type { FilingMatch } from "./evidence.ts";
-import { acceptsShape, functions } from "./schema.ts";
+import { acceptsShape, functions, toolMeasures } from "./schema.ts";
 import type { ReadFunction } from "./schema.ts";
 import { accessionPattern, cikPattern, findPassages, isDate, secDocumentUrl, tickerPattern } from "./sec.ts";
 import type { SecDocument } from "./sec.ts";
@@ -38,7 +38,7 @@ type ReadFailure = Extract<ToolResult, { status: "invalid" | "unavailable" }>;
 const invalid = { status: "invalid", message: "Invalid arguments or missing input figures." } as const;
 const validText = (v: unknown, max = 180): v is string =>
   typeof v === "string" && Boolean(v.trim()) && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
-const isMeasure = (v: unknown): v is MeasureId => measures.some((measure) => measure === v);
+const isMeasure = (v: unknown, allowed: readonly MeasureId[]): v is MeasureId => allowed.some(measure => measure === v);
 const isUnit = (v: unknown): v is Unit => units.some((unit) => unit === v);
 const entry = (label: string, measure: MeasureId, unit: Unit): Metadata => ({ label, measure, unit });
 
@@ -140,7 +140,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
       }
       case "sec_extract_figure": {
         const { documentId, label, measure, unit, value, asOf, passage, datePassage, reportedBy } = a;
-        if (typeof documentId !== "string" || !validText(label) || !isMeasure(measure) || !isUnit(unit) ||
+        if (typeof documentId !== "string" || !validText(label) || !isMeasure(measure, toolMeasures.sec_filing) || !isUnit(unit) ||
           !validText(value, 100) || !isDate(asOf) || !validText(passage, 1200) ||
           (datePassage !== undefined && !validText(datePassage, 800)) ||
           (reportedBy !== undefined && reportedBy !== profile.company.ticker)) return invalid;
@@ -199,8 +199,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
       }
       case "solana_stake_pool": {
         const { poolAddress } = a;
-        if (typeof poolAddress !== "string" || !isPublicKey(poolAddress) ||
-          (profile.stakePool && poolAddress !== profile.stakePool.address)) return invalid;
+        if (typeof poolAddress !== "string" || poolAddress !== profile.stakePool?.address || !isPublicKey(poolAddress)) return invalid;
         const result = await services.pool(poolAddress);
         if (result.status !== "ok") return read(context, result);
         const pool = result.data;
@@ -219,7 +218,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
       }
       case "calculate": {
         const { label, measure, unit, expression, inputs } = a;
-        if (!validText(label) || !isMeasure(measure) || measure === "net_sol_per_share_constant_price" ||
+        if (!validText(label) || !isMeasure(measure, toolMeasures.calculation) ||
           !isUnit(unit) || !validText(expression, 300) || !isRecord(inputs)) return invalid;
         const bindings = Object.entries(inputs);
         if (!bindings.length || bindings.length > 24) return invalid;

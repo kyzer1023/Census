@@ -105,3 +105,47 @@ test("the CoinGecko treasury emits no undated figures when transaction history i
   assert.deepEqual(session.toolCalls[0].figureIds, []);
   assert.equal(session.figures.size, 0);
 });
+
+test("filing extraction accepts only measures backed by a filing", async () => {
+  const session = createToolSession(dfdvProfile(config), createServices(config, { fetch: replay }), () => false);
+  const document = await session.call("sec_fetch_document", { url: dfdvFilings.earnings }, "agent");
+  assert.equal(document.status, "ok");
+  const data = document.data;
+  assert.ok(data && typeof data === "object" && "documentId" in data);
+  const extract = {
+    documentId: data.documentId, label: "September SOL and equivalents", unit: "SOL", value: "2549137",
+    asOf: "2026-09-30", passage: "Total SOL and SOL equivalents increased to 2,549,137 at September 30",
+  };
+  for (const measure of ["pool_validator_concentration", "coingecko_sol_per_share", "gross_treasury_usd"]) {
+    assert.equal((await session.call("sec_extract_figure", { ...extract, measure }, "agent")).status, "invalid");
+  }
+  const filing = await session.call("sec_extract_figure", { ...extract, measure: "sol_holdings" }, "agent");
+  assert.equal(filing.status, "ok");
+});
+
+test("calculation accepts only derived measures", async () => {
+  const session = createToolSession(dfdvProfile(config), createServices(config, { fetch: replay }), () => false);
+  const quote = await session.call("coingecko_sol_price", {}, "agent");
+  assert.equal(quote.status, "ok");
+  const calculation = { label: "Calculation", unit: "fraction", expression: "price / price",
+    inputs: { price: quote.figures[0].id } };
+  for (const measure of ["pool_validator_concentration", "coingecko_sol_per_share", "adjusted_common_shares"]) {
+    assert.equal((await session.call("calculate", { ...calculation, measure }, "agent")).status, "invalid");
+  }
+  assert.equal((await session.call("calculate", { ...calculation, measure: "relative_difference" }, "agent")).status, "ok");
+});
+
+test("the Solana tool reads only the pool configured on the company profile", async () => {
+  let requests = 0;
+  const services = createServices(config, { fetch: (input, init) => {
+    requests++;
+    return replay(input, init);
+  } });
+  const profile = dfdvProfile(config);
+  const withoutPool = createToolSession({ company: profile.company }, services, () => false);
+  const configured = createToolSession(profile, services, () => false);
+  assert.equal((await withoutPool.call("solana_stake_pool", { poolAddress: config.stakePoolAddress }, "agent")).status, "invalid");
+  assert.equal((await configured.call("solana_stake_pool", { poolAddress: "11111111111111111111111111111111" }, "agent")).status, "invalid");
+  assert.equal(requests, 0);
+  assert.equal((await configured.call("solana_stake_pool", { poolAddress: config.stakePoolAddress }, "agent")).status, "ok");
+});
