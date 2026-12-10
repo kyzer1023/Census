@@ -37,7 +37,7 @@ Chin Qian can build against [the recorded DFDV report](backend/fixtures/dfdv-rep
 - A live source has either `status: "ok"` with `fetchedAt` and `data`, or `status: "unavailable"` with `checkedAt` and an `error`. Keep the historical comparison visible in both cases. Cached responses retain the original source timestamps.
 - Census divides reported SOL and equivalents by adjusted common shares for its gross measure. DFDV's reported SOL per share uses a net calculation with cash, debt, and preferred claims. Both filing snapshots are provisional pending Selina's verification.
 - Display the holdings measurement date and CoinGecko quote time separately. Link the provided CoinGecko attribution wherever the quote or estimate appears.
-- Label stake pool metrics as pool-wide. Validator shares use total active plus transient stake across the validator list as the denominator. `reserveSol` is the portion of the recorded pool balance outside the validator list.
+- Label stake pool metrics as pool-wide. Validator shares use total active plus transient stake across the validator list as the denominator. `reserveSol` is the pool's reserve stake account balance in SOL.
 
 ## Environment variables
 

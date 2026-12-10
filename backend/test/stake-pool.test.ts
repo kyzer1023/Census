@@ -6,6 +6,8 @@ import { createLiveSources } from "../src/sources/index.ts";
 const pool = "pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP";
 const program = "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY";
 const list = "6rVhWZ2JnWd8L7Ar7mJTSBAvDSixpuNSiLYrMMnyDm3d";
+const reserve = "11111111111111111111111111111112";
+const stakeProgram = "Stake11111111111111111111111111111111111111";
 const mint = "sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx";
 const sol = 1_000_000_000n;
 
@@ -13,6 +15,7 @@ function poolBytes() {
   const bytes = Buffer.alloc(611);
   bytes[0] = 1;
   bytes.write("56f857fd1d7d9ccf8288bdb202ea167dc7d23dcb6b66176b8a05211f0f6cef48", 98, "hex");
+  bytes[161] = 1;
   bytes.write("0cf79fc96a3cb737b7acd5482f9c403745a4a642f78f9e36722722f0bf235391", 162, "hex");
   bytes.writeBigUInt64LE(60n * sol, 258);
   bytes.writeBigUInt64LE(48n * sol, 266);
@@ -45,10 +48,16 @@ function rpcResponse(value: unknown) {
   return Response.json({ jsonrpc: "2.0", id: 1, result: { context: { slot: 1234 }, value } });
 }
 
-function solanaFetch(poolAccount = account(poolBytes()), listAccount = account(listBytes())): typeof fetch {
+function solanaFetch(
+  poolAccount = account(poolBytes()),
+  listAccount = account(listBytes()),
+  reserveAccount = { owner: stakeProgram, lamports: 10_000_000_000 },
+): typeof fetch {
   return async (_input, init) => {
-    const { method } = JSON.parse(String(init?.body));
-    return rpcResponse(method === "getAccountInfo" ? poolAccount : [poolAccount, listAccount]);
+    const { method, params } = JSON.parse(String(init?.body));
+    return rpcResponse(method === "getAccountInfo"
+      ? poolAccount
+      : [poolAccount, listAccount, reserveAccount].slice(0, params[0].length));
   };
 }
 
@@ -69,7 +78,7 @@ test("decodes the pool and ranks validators using active plus transient lamports
     },
     {
       jsonrpc: "2.0", id: 1, method: "getMultipleAccounts",
-      params: [[pool, list], { encoding: "base64", commitment: "finalized", minContextSlot: 1234 }],
+      params: [[pool, list, reserve], { encoding: "base64", commitment: "finalized", minContextSlot: 1234 }],
     },
   ]);
   assert.equal(result.status, "ok");
@@ -94,7 +103,18 @@ test("decodes the pool and ranks validators using active plus transient lamports
   assert.ok(data.topValidators[0].explorerUrl.endsWith(data.topValidators[0].voteAccount));
 });
 
-test("rejects pool and list accounts with the wrong owner or Borsh tag", async () => {
+test("reads the reserve balance when updated validator stake exceeds the recorded pool total", async () => {
+  const validators = listBytes();
+  validators.writeBigUInt64LE(11n * sol, 9);
+  const fetch = solanaFetch(undefined, account(validators), { owner: stakeProgram, lamports: 10_125_000_000 });
+  const result = await createLiveSources(parseConfig({}), { fetch }).stakePool();
+  assert.equal(result.status, "ok");
+  assert.equal(result.data.validatorStakeSol, 61);
+  assert.equal(result.data.totalPoolSol, 60);
+  assert.equal(result.data.reserveSol, 10.125);
+});
+
+test("rejects invalid pool, validator list, and reserve accounts", async () => {
   const wrongTag = poolBytes();
   wrongTag[0] = 2;
   const wrongListTag = listBytes();
@@ -107,6 +127,7 @@ test("rejects pool and list accounts with the wrong owner or Borsh tag", async (
     solanaFetch(account(wrongMint)),
     solanaFetch(undefined, account(listBytes(), "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy")),
     solanaFetch(undefined, account(wrongListTag)),
+    solanaFetch(undefined, undefined, { owner: program, lamports: 10_000_000_000 }),
   ];
   for (const fetch of cases) {
     const result = await createLiveSources(parseConfig({}), { fetch }).stakePool();

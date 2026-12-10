@@ -9,6 +9,7 @@ const stakePoolPrograms = new Set([
   "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY",
   "SPMBzsVUuoHA4Jm6KunbsotaahvVikZs1JyTW6iJvbn",
 ]);
+const stakeProgramId = "Stake11111111111111111111111111111111111111";
 const lamportsPerSol = 1_000_000_000;
 const explorer = "https://solana.fm/address/";
 
@@ -35,6 +36,7 @@ function decodePool(account: unknown) {
 
   // Borsh starts with the account tag, three pubkeys, and the withdrawal bump.
   const validatorListAddress = encodePublicKey(bytes.subarray(98, 130));
+  const reserveStakeAddress = encodePublicKey(bytes.subarray(130, 162));
   const poolMint = encodePublicKey(bytes.subarray(162, 194));
   const totalLamports = bytes.readBigUInt64LE(258);
   const tokenSupply = bytes.readBigUInt64LE(266);
@@ -42,7 +44,7 @@ function decodePool(account: unknown) {
   if (poolMint !== DFDVSOL_MINT || tokenSupply === 0n || !Number.isSafeInteger(lastUpdateEpoch)) {
     throw new SourceError("invalid_response");
   }
-  return { programId, validatorListAddress, poolMint, totalLamports, tokenSupply, lastUpdateEpoch };
+  return { programId, validatorListAddress, reserveStakeAddress, poolMint, totalLamports, tokenSupply, lastUpdateEpoch };
 }
 
 function decodeValidators(bytes: Buffer) {
@@ -91,23 +93,29 @@ export function readStakePool(
 
     const options = { encoding: "base64", commitment: "finalized" };
     const firstRead = await rpc("getAccountInfo", [stakePoolAddress, options]);
-    const { validatorListAddress } = decodePool(firstRead.value);
+    const { validatorListAddress, reserveStakeAddress } = decodePool(firstRead.value);
 
     // Read the pool again so the balances and validator list come from one RPC slot.
     const accounts = await rpc("getMultipleAccounts", [
-      [stakePoolAddress, validatorListAddress],
+      [stakePoolAddress, validatorListAddress, reserveStakeAddress],
       { ...options, minContextSlot: firstRead.slot },
     ]);
-    if (!Array.isArray(accounts.value) || accounts.value.length !== 2) {
+    if (!Array.isArray(accounts.value) || accounts.value.length !== 3) {
       throw new SourceError("invalid_response");
     }
-    const pool = decodePool(accounts.value[0]);
-    if (pool.validatorListAddress !== validatorListAddress) throw new SourceError("invalid_response");
-    const validators = decodeValidators(accountBytes(accounts.value[1], pool.programId));
+    const [poolAccount, listAccount, reserveAccount] = accounts.value;
+    const pool = decodePool(poolAccount);
+    if (pool.validatorListAddress !== validatorListAddress || pool.reserveStakeAddress !== reserveStakeAddress) {
+      throw new SourceError("invalid_response");
+    }
+    if (!isRecord(reserveAccount) || reserveAccount.owner !== stakeProgramId
+      || typeof reserveAccount.lamports !== "number" || !Number.isInteger(reserveAccount.lamports)
+      || reserveAccount.lamports < 0) {
+      throw new SourceError("invalid_response");
+    }
+    const validators = decodeValidators(accountBytes(listAccount, pool.programId));
     const totalStake = validators.reduce((sum, validator) => sum + validator.lamports, 0n);
-    if (totalStake === 0n || totalStake > pool.totalLamports) {
-      throw new SourceError("invalid_response");
-    }
+    if (totalStake === 0n) throw new SourceError("invalid_response");
 
     const stakeShare = (lamports: bigint) => Number(lamports) / Number(totalStake);
     const ranked = validators.sort((a, b) => Number(b.lamports - a.lamports));
@@ -123,7 +131,7 @@ export function readStakePool(
       poolTokenSupply: Number(pool.tokenSupply) / lamportsPerSol,
       solPerPoolToken: Number(pool.totalLamports) / Number(pool.tokenSupply),
       validatorStakeSol: Number(totalStake) / lamportsPerSol,
-      reserveSol: Number(pool.totalLamports - totalStake) / lamportsPerSol,
+      reserveSol: reserveAccount.lamports / lamportsPerSol,
       validatorCount: ranked.length,
       activeValidatorCount: ranked.filter(({ active, lamports }) => active && lamports > 0n).length,
       concentration: {

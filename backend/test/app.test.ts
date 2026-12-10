@@ -114,6 +114,7 @@ test("serves the export's files, route fallbacks, and 404 page within the static
   await Promise.all([
     writeFile(join(staticDir, "index.html"), "<h1>Home</h1>"),
     writeFile(join(staticDir, "about.html"), "<h1>About</h1>"),
+    writeFile(join(staticDir, "route.html"), "<h1>Route</h1>"),
     writeFile(join(staticDir, "guide", "index.html"), "<h1>Guide</h1>"),
     writeFile(join(staticDir, "+not-found.html"), "<h1>Missing</h1>"),
     writeFile(join(staticDir, "style.css"), "body { color: black; }"),
@@ -128,6 +129,7 @@ test("serves the export's files, route fallbacks, and 404 page within the static
   for (const [path, body] of [
     ["/", "<h1>Home</h1>"],
     ["/about?from=test", "<h1>About</h1>"],
+    ["/route/", "<h1>Route</h1>"],
     ["/guide/", "<h1>Guide</h1>"],
   ]) {
     const response = await fetch(url + path);

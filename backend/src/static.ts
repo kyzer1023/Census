@@ -50,8 +50,9 @@ export async function serveStatic(
   }
 
   const target = join(root, pathname);
+  const htmlPathname = pathname.replace(/\/$/, "") + ".html";
   const file = await staticFile(root, target)
-    ?? (target === root ? undefined : await staticFile(root, target + ".html"))
+    ?? (pathname === "/" ? undefined : await staticFile(root, join(root, htmlPathname)))
     ?? await staticFile(root, join(target, "index.html"));
   const fallback = file ?? await staticFile(root, join(root, "+not-found.html"));
   if (!fallback) return false;
