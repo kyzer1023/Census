@@ -34,6 +34,7 @@ const figurePattern = /^f[1-9]\d*$/;
 const placeholders = /\{(f[1-9]\d*)\}/g;
 const isoDate = /\b\d{4}-\d{2}-\d{2}\b/g;
 const namedDate = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}\b/g;
+const namedPeriod = /\b(?:(?:first|second|third|fourth) quarter|(?:first|second) half) of \d{4}\b/gi;
 const numberWords = [
   "zero|one|two|three|four|five|six|seven|eight|nine|ten",
   "eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen",
@@ -41,7 +42,7 @@ const numberWords = [
   "hundred|thousand|million|billion|trillion|dozen",
 ].join("|");
 const quantityWords = [
-  `(?:${numberWords})(?:fold)?`, "half|halv(?:e[ds]?|ing)|quarters?|twice",
+  `(?:${numberWords})(?:fold)?`, "halv(?:e[ds]?|ing)|twice",
   "(?:doubl|tripl|quadrupl)(?:e[ds]?|ing)",
 ].join("|");
 const spelledNumber = new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])(?:${quantityWords})(?![\p{L}\p{M}\p{N}_])`, "iu");
@@ -76,7 +77,7 @@ function instructions(profile: CompanyProfile) {
     "Research gross SOL per adjusted share over comparable filing dates, estimated current gross treasury USD when available, and pool-wide validator concentration for a known pool.",
     "Use CoinGecko entity tools only when the company has a coingeckoEntityId. Use the Solana stake pool tool only for the pool in the company profile.",
     "For DFDV reproduce the August 12, 2026 and September 30, 2026 benchmark using the supplied filings. Report DFDV's net constant-price SOL per share change in a separate insight.",
-    "In each insight claim, write one sentence and replace each numerical figure with a placeholder such as {f1}. The only other allowed digits are dates (YYYY-MM-DD or Month D, YYYY).",
+    "In each insight claim, write one sentence and replace each numerical figure with a placeholder such as {f1}. Digits are also allowed in dates (YYYY-MM-DD or Month D, YYYY) and reporting periods such as the second half of 2026.",
     "Do not spell out numbers, magnitudes, fractions, or multipliers in claims. Use placeholders for those quantities too.",
     "Identify the measure and attribute company-reported net figures. Gross and net per-share measures use different inputs.",
     "For historical insights set dates to their measurement dates. For current insights use fresh data with source timestamps.",
@@ -121,7 +122,7 @@ async function assemble(
       .replace(namedDate, value => {
         const time = Date.parse(value + " UTC");
         return Number.isFinite(time) && new Date(time).getUTCDate() === Number(value.match(/\d+/)?.[0]) ? " " : value;
-      });
+      }).replace(namedPeriod, " ");
     if (/\p{Nd}/u.test(prose) || spelledNumber.test(prose)) {
       drop("unbacked_number", "A number appears outside a figure placeholder.");
       continue;

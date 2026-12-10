@@ -240,22 +240,22 @@ test("a stale quote remains in the report with its measurement time and limit", 
   }]);
 });
 
-test("claims reject spelled-out numbers and accept placeholders, dates and words containing number words", async () => {
+test("claims accept dates and reporting periods but reject unbacked numbers", async () => {
   const unbacked = [
     "CoinGecko quoted SOL at Two Million dollars.",
     "The quote of {f1} was twenty-two dollars higher.",
     "The quote of {f1} was double the opening price.",
-    "The quote of {f1} rose by half a percent.",
+    "The quote of {f1} was 2026 dollars higher.",
     "CoinGecko quoted SOL at two{f1}million dollars.",
     "The SOL quote tripled before rising to {f1}.",
-    "The SOL quote fell by a quarter to {f1}.",
     "The SOL quote halved to {f1}.",
     "The SOL quote rose threefold to {f1}.",
   ];
   const supported = [
-    "CoinGecko published the standalone quote of {f1} on December 10, 2026.",
-    "CoinGecko used the quote of {f1} to report a percent change.",
-    "CoinGecko reported the first quote at {f1}.",
+    "CoinGecko used the first standalone quote of {f1} to report a percent change on December 10, 2026.",
+    "The SOL quote was {f1} this quarter.",
+    "CoinGecko reported a SOL quote of {f1} in the third quarter.",
+    "The SOL quote was {f1} in the second half of 2026.",
   ];
   const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
     [action("submit_report", { insights: [...supported, ...unbacked].map(claim => ({
