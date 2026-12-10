@@ -10,6 +10,8 @@ The report JSON uses schema version 2. The implementation types and offline fixt
 - `GET /api/insights` returns an `items` array sorted by company with DFDV first. Each item contains an insight and the figures it cites directly or through a formula. Open the company report for full check evidence and source links.
 - `POST /admin/runs/{id}` accepts a bearer token when `AGENT_ADMIN_TOKEN` is set. A request returns HTTP 202 when accepted, 401 for invalid authorization, 404 for an unknown company, 409 while a run is in progress, or 503 without a configured model.
 
+Census reads up to ten pages of 250 CoinGecko entities. A SOL holder without a matching entity still has reported holdings and a company ID derived from its symbol. Its runs skip CoinGecko tools that require an entity ID.
+
 ## Run state
 
 `lastRunStatus` is `never_run`, `running`, `completed`, or `failed`. The report stays readable while a new run is active. When a run fails, show the last successful report, its generation time, and a failure notice. For DFDV, show the fixture with `usingFixture: true` until a run completes. Use the envelope's `unavailableTools` to name the outages from the last finished run. During a run, these are the outcomes from the previous finished run.

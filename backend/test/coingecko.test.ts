@@ -9,6 +9,21 @@ const instant = Date.parse("2026-12-10T00:00:00Z");
 const quoteTimestamp = 1_796_853_600;
 const priceResponse = () => Response.json({ solana: { usd: 60, last_updated_at: quoteTimestamp } });
 
+test("the CoinGecko entity list reads successive pages through the last partial page", async () => {
+  const pages: string[] = [];
+  const firstPage = Array.from({ length: 250 }, (_, i) => ({ id: "entity-" + i, symbol: "E" + i }));
+  const lastPage = [{ id: "upexi", symbol: "UPXI.US" }, { id: "solana-company", symbol: "HSDT.US" }];
+  const services = createServices(parseConfig({}), { fetch: async (input) => {
+    const url = new URL(String(input));
+    pages.push(url.search);
+    return Response.json(url.searchParams.get("page") === "2" ? lastPage : firstPage);
+  } });
+  const result = await services.gecko.entities();
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.data, [...firstPage, ...lastPage]);
+  assert.deepEqual(pages, ["?page=1&per_page=250", "?page=2&per_page=250"]);
+});
+
 const requests = [
   { env: {}, host: "api.coingecko.com", header: null },
   { env: { COINGECKO_API_TIER: "pro" }, host: "api.coingecko.com", header: null },

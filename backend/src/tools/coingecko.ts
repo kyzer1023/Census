@@ -7,6 +7,8 @@ export const coinGeckoAttribution = { text: "Data powered by CoinGecko", url: "h
 export const entityIdPattern = /^[a-z0-9][a-z0-9_-]{0,100}$/;
 export const treasuryUrl = "https://www.coingecko.com/en/treasuries/companies";
 export const solPriceUrl = "https://www.coingecko.com/en/coins/solana";
+const entityPageSize = 250;
+const maxEntityPages = 10;
 
 function number(value: unknown, minimum = 0): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
@@ -58,13 +60,19 @@ export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGe
   }, deps), deps.now, 300_000);
 
   const entities = cachedReader((_key: void) => readLive(async (signal) => {
-    const payload = await request("/entities/list", signal);
-    if (!Array.isArray(payload)) throw new SourceError("invalid_response");
-    return payload.flatMap((row: unknown) => {
-      if (!isRecord(row) || typeof row.id !== "string" || !entityIdPattern.test(row.id) ||
-        typeof row.symbol !== "string" || !row.symbol || row.symbol.length > 40) return [];
-      return [{ id: row.id, symbol: row.symbol }];
-    });
+    const entries: { id: string; symbol: string }[] = [];
+    for (let page = 1; page <= maxEntityPages; page++) {
+      const payload = await request("/entities/list?page=" + page + "&per_page=" + entityPageSize, signal);
+      if (!Array.isArray(payload)) throw new SourceError("invalid_response");
+      const rows: unknown[] = payload;
+      for (const row of rows) {
+        if (!isRecord(row) || typeof row.id !== "string" || !entityIdPattern.test(row.id) ||
+          typeof row.symbol !== "string" || !row.symbol || row.symbol.length > 40) continue;
+        entries.push({ id: row.id, symbol: row.symbol });
+      }
+      if (rows.length < entityPageSize) break;
+    }
+    return entries;
   }, deps), deps.now, 300_000);
 
   const companies = cachedReader((_key: void) => readLive(async (signal) => {

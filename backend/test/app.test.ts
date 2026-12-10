@@ -142,6 +142,9 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
   assert.equal(list.companies[0].holdings.status, "reported");
   assert.equal(list.companies[0].holdings.value, "2600948");
   assert.equal(list.companies[0].insightCount, 4);
+  assert.equal(list.companies.length, 24);
+  assert.equal(list.companies.find(entry => entry.company.ticker === "UPXI")?.company.coingeckoEntityId, "upexi");
+  assert.equal(list.companies.find(entry => entry.company.ticker === "HSDT")?.company.coingeckoEntityId, "solana-company");
   const next = list.companies[1];
   assert.ok(next);
   const unstarted = await body<CompanyReportResponse>(await fetch(url + "/api/companies/" + next.company.id + "/report"));
@@ -200,6 +203,45 @@ test("admin trigger requires a token, gives no CORS and locks the company until 
   assert.equal(running.lastRunStatus, "running");
   assert.equal(running.usingFixture, true);
   waiting.resolve();
+});
+
+test("an unmatched SOL holder has a stable report route and can run without a CoinGecko entity", async (t) => {
+  const script = new ScriptedModel(i => {
+    if (i === 0) return [{ name: "coingecko_treasury", arguments: { entityId: "missing-company" } }];
+    if (i === 1) return [{ name: "coingecko_sol_price", arguments: {} }];
+    return [{ name: "submit_report", arguments: { insights: [
+      { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+    ] } }];
+  });
+  const deps = await dependencies(async input => {
+    const { pathname } = new URL(String(input));
+    switch (pathname) {
+      case "/api/v3/entities/list":
+        return Response.json([{ id: "defi-dev", symbol: "DFDV.US" }]);
+      case "/api/v3/companies/public_treasury/solana":
+        return Response.json({ companies: [{ name: "Unmatched", symbol: "NEW.V", total_holdings: 200 }] });
+      case "/api/v3/simple/price":
+        return Response.json({ solana: { usd: 60, last_updated_at: Date.parse(fixture.generatedAt) / 1000 } });
+      default:
+        assert.fail("Unexpected upstream route " + pathname);
+    }
+  }, script);
+  const { url } = await listen(t, createHandler(deps));
+  const directory = await body<DirectoryJson>(await fetch(url + "/api/companies"));
+  const holder = directory.companies.find(entry => entry.company.ticker === "NEW");
+  assert.ok(holder);
+  assert.equal(holder.company.coingeckoEntityId, undefined);
+  assert.equal(holder.holdings?.value, "200");
+  const reportUrl = url + "/api/companies/" + holder.company.id + "/report";
+  assert.deepEqual((await body<CompanyReportResponse>(await fetch(reportUrl))).company, holder.company);
+  const run = await deps.runner.run(holder.company.id, "on_demand");
+  assert.equal(run.status, "accepted");
+  const result = await run.finished;
+  assert.equal(result.lastRunStatus, "completed");
+  assert.deepEqual(result.unavailableTools, []);
+  assert.deepEqual(result.report?.toolCalls.map(call => [call.function, call.status]),
+    [["coingecko_treasury", "invalid"], ["coingecko_sol_price", "ok"]]);
+  assert.equal((await body<CompanyReportResponse>(await fetch(reportUrl))).lastRunStatus, "completed");
 });
 
 test("configured admin endpoint returns 503 when the model key is absent", async (t) => {

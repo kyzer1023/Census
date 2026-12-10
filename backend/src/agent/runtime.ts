@@ -70,6 +70,7 @@ function instructions(profile: CompanyProfile) {
     "Use SEC filings for holdings and adjusted common shares. Record the verbatim passage and measurement date for each input.",
     "Use named figure IDs and calculate for all arithmetic. Keep reporting if optional data is unavailable.",
     "Research gross SOL per adjusted share over comparable filing dates, estimated current gross treasury USD when available, and pool-wide validator concentration for a known pool.",
+    "Use CoinGecko entity tools only when the company has a coingeckoEntityId. Use the Solana stake pool tool only for the pool in the company profile.",
     "For DFDV reproduce the August 12, 2026 and September 30, 2026 benchmark using the supplied filings. Report DFDV's net constant-price SOL per share change in a separate insight.",
     "In each insight claim, write one sentence and replace each numerical figure with a placeholder such as {f1}. The only other allowed digits are dates (YYYY-MM-DD or Month D, YYYY).",
     "Do not spell out numbers, magnitudes, or multipliers in claims. Use placeholders for those quantities too.",

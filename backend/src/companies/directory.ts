@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { dfdvProfile } from "./profiles.ts";
 import type { CompanyProfile } from "./profiles.ts";
 import type { Config } from "../config.ts";
@@ -14,18 +15,24 @@ export function createDirectory(config: Config, services: Services) {
   const dfdv = dfdvProfile(config);
   const seed: DirectoryEntry = { profile: dfdv, holdings: null };
   let previous = [seed];
+  let entityIds = new Map<string, string>();
   async function list(): Promise<DirectoryEntry[]> {
     const [companies, entities] = await Promise.all([services.gecko.companies(), services.gecko.entities()]);
-    if (companies.status !== "ok" || entities.status !== "ok") return previous;
-    const ids = new Map(entities.data.map(entry => [entry.symbol, entry.id]));
+    if (entities.status === "ok") entityIds = new Map(entities.data.map(entry => [entry.symbol.toUpperCase(), entry.id]));
+    if (companies.status !== "ok") return previous;
     const entries = new Map<string, DirectoryEntry>([["dfdv", seed]]);
     const sorted = [...companies.data].sort((a, b) => b.holdings - a.holdings);
     for (const row of sorted) {
-      const id = ids.get(row.symbol);
-      if (!id) continue;
-      const isDfdv = id === dfdv.company.coingeckoEntityId;
+      const symbol = row.symbol.toUpperCase();
+      const entityId = entityIds.get(symbol);
+      const isDfdv = entityId === dfdv.company.coingeckoEntityId || symbol === "DFDV.US";
       const profile = isDfdv ? dfdv : {
-        company: { id, name: row.name, ticker: row.symbol.split(".")[0], coingeckoEntityId: id },
+        company: {
+          id: entityId ?? "holder-" + createHash("sha256").update(symbol).digest("hex"),
+          name: row.name,
+          ticker: symbol.split(".")[0],
+          ...(entityId ? { coingeckoEntityId: entityId } : {}),
+        },
       };
       if (!isDfdv && entries.has(profile.company.id)) continue;
       entries.set(profile.company.id, { profile, holdings: {

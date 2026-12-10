@@ -9,7 +9,6 @@ export const recordedReads = [
   [dfdvFilings.update, "update.html"],
   ["https://data.sec.gov/submissions/CIK0001805526.json", "submissions.json"],
   [new URL("index.json", dfdvFilings.letter).href, "filing-documents.json"],
-  ["/api/v3/entities/list", "entities.json"],
   ["/api/v3/companies/public_treasury/solana", "companies.json"],
   ["/api/v3/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true", "price.json"],
   ["/api/v3/public_treasury/defi-dev", "treasury.json"],
@@ -23,8 +22,13 @@ export function recordingFile(url: string, body: RequestInit["body"], rpcUrl: st
     if (isRecord(rpc) && rpc.method === "getMultipleAccounts") return "pool-accounts.json";
   }
   const parsed = new URL(url);
+  const isGecko = ["api.coingecko.com", "pro-api.coingecko.com"].includes(parsed.hostname);
+  if (isGecko && parsed.pathname === "/api/v3/entities/list") {
+    const page = parsed.searchParams.get("page");
+    if (page && /^[1-9]\d*$/.test(page)) return page === "1" ? "entities.json" : "entities-" + page + ".json";
+  }
   return recordedReads.find(([key]) => key === url ||
-    (["api.coingecko.com", "pro-api.coingecko.com"].includes(parsed.hostname) && key === parsed.pathname + parsed.search))?.[1];
+    (isGecko && key === parsed.pathname + parsed.search))?.[1];
 }
 
 export function replayRecordings(rpcUrl: string): typeof fetch {
