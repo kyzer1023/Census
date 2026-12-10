@@ -29,6 +29,30 @@ test("filing evidence rejects passages that clip a number and accepts full numer
   }).passageFound, true);
 });
 
+test("filing evidence uses complete number mentions that overlap the cited passage", () => {
+  const datePassage = "As of September 30, 2026";
+  const claim = { asOf: "2026-09-30", datePassage };
+  const filing = datePassage + ", issued shares were 32.8 million, adjusted shares were 32.8M, " +
+    "the net change,−938 SOL, and reserves, $1.2bn, appeared next to the yield of 4.5% and a charge of $-.5. " +
+    "An unrelated count was 938.";
+  for (const [passage, wrongValue, fullValue] of [
+    ["issued shares were 32.8", "32.8", "32800000"],
+    ["adjusted shares were 32.8", "32.8", "32800000"],
+    ["938 SOL", "938", "-938"],
+    ["reserves, $1.2", "1.2", "1200000000"],
+    ["the yield of 4.5%", "938", "4.5"],
+    ["charge of $-.5", "5", "-0.5"],
+  ]) {
+    assert.deepEqual(filingMatch(filing, { ...claim, passage, value: wrongValue }),
+      { passageFound: true, valueFound: false, dateFound: true }, passage);
+    assert.deepEqual(filingMatch(filing, { ...claim, passage, value: fullValue }),
+      { passageFound: true, valueFound: true, dateFound: true }, passage);
+  }
+  assert.equal(filingMatch(filing + " Another balance was 938 SOL.", {
+    ...claim, passage: "938 SOL", value: "938",
+  }).valueFound, true);
+});
+
 test("SEC rejects URLs outside its allowlist before sending a request, and never follows redirects", async () => {
   const accessed: string[] = [];
   const session = createToolSession(dfdvProfile(config), createServices(config, {

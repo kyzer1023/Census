@@ -3,9 +3,9 @@ import { normalizePassage } from "./sec.ts";
 
 export interface FilingMatch { passageFound: boolean; valueFound: boolean; dateFound: boolean }
 const scales: Record<string, number> = {
-  thousand: 3, k: 3, million: 6, m: 6, billion: 9, b: 9, trillion: 12, t: 12,
+  thousand: 3, k: 3, million: 6, m: 6, billion: 9, b: 9, bn: 9, trillion: 12, t: 12,
 };
-const numeric = /(?<![\p{L}\d.,])[-+]?(?:[$€£]\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*(?:thousand|million|billion|trillion|[kmbt])\b)?%?(?![\p{L}\d])/giu;
+const numeric = /(?:(?<!\d)[-+](?:[$€£]\s*)?|[$€£]\s*[-+]?|(?<![\p{L}\d.,]))(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:\s*(?:thousand|million|billion|trillion|bn|[kmbt])\b)?(?:\s*%)?(?![\p{L}\d]|[.,]\d)/giu;
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
 });
@@ -16,12 +16,12 @@ function cutsNumber(text: string, offset: number): boolean {
   return (/\d$/.test(before) && /^[.,]?\d/.test(after)) || (/\d[.,]$/.test(before) && /^\d/.test(after));
 }
 
-function containsPassage(text: string, passage: string): boolean {
-  if (!passage) return false;
+function* passageSpans(text: string, passage: string) {
+  if (!passage) return;
   for (let start = text.indexOf(passage); start !== -1; start = text.indexOf(passage, start + 1)) {
-    if (!cutsNumber(text, start) && !cutsNumber(text, start + passage.length)) return true;
+    const end = start + passage.length;
+    if (!cutsNumber(text, start) && !cutsNumber(text, end)) yield { start, end };
   }
-  return false;
 }
 
 export function filingMatch(text: string, claim: {
@@ -31,14 +31,21 @@ export function filingMatch(text: string, claim: {
   const normalized = normalizePassage(text);
   const passage = normalizePassage(claim.passage);
   const normalizedDate = datePassage && normalizePassage(datePassage);
-  const passageFound = containsPassage(normalized, passage) && (!normalizedDate || containsPassage(normalized, normalizedDate));
+  const spans = passageSpans(normalized, passage);
+  let span = spans.next().value;
+  const passageFound = Boolean(span) && (!normalizedDate || !passageSpans(normalized, normalizedDate).next().done);
   const target = serialize(decimal(value)).value;
-  const valueFound = Array.from(passage.matchAll(numeric), (match) => match[0]).some((match) => {
-    const raw = match.replace(/[$€£,%+\s]/g, "");
+  let valueFound = false;
+  for (const match of normalized.matchAll(numeric)) {
+    while (span && span.end <= match.index) span = spans.next().value;
+    if (!span) break;
+    if (span.start >= match.index + match[0].length) continue;
+    const raw = match[0].replace(/[$€£,%+\s]/g, "").replace(/^-?\./, prefix => prefix.replace(".", "0."));
     const suffix = /[a-z]+$/i.exec(raw)?.[0];
     const number = suffix ? raw.slice(0, -suffix.length) + "e" + scales[suffix.toLowerCase()] : raw;
-    try { return serialize(decimal(number)).value === target; } catch { return false; }
-  });
+    try { valueFound = serialize(decimal(number)).value === target; } catch { continue; }
+    if (valueFound) break;
+  }
   const dateText = passage + " " + (normalizedDate ?? "");
   const formatted = dateFormatter.format(new Date(asOf));
   const dateFound = new RegExp("(?<!\\d)" + asOf + "(?!\\d)").test(dateText) ||
