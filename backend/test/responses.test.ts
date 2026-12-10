@@ -109,3 +109,19 @@ test("the provider retries transient and network failures and maps permanent fai
   const malformed = new ResponsesApiModel(config, { fetcher: async () => new Response("private-provider-key") });
   await assert.rejects(malformed.next(conversation, modelTools, signal), { code: "invalid_response" });
 });
+
+test("a request deadline aborts a stalled provider and returns a fixed timeout", async () => {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const keepAlive = setTimeout(() => {}, 1_000);
+  try {
+    const provider = new ResponsesApiModel(config, { timeoutMs: 5, retryDelayMs: 1, fetcher: (_input, init) => {
+      signals.push(init?.signal);
+      return new Promise(() => {});
+    } });
+    await assert.rejects(provider.next({ instructions: "Research.", input: [] }, modelTools, signal), { code: "timeout" });
+    assert.equal(signals.length, 3);
+    assert.ok(signals.every(requestSignal => requestSignal?.aborted));
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});

@@ -188,3 +188,38 @@ test("source disagreement and mixed per-share measures remain published with evi
   assert.equal(result.report.figures[comparison.otherFigureId].value, "250");
   assert.equal(result.report.figures[comparison.differenceFigureId].display, "25%");
 });
+
+test("a stale quote remains in the report with its measurement time and limit", async () => {
+  const staleTime = now - 61 * 60_000;
+  const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
+    [action("submit_report", { insights: [
+      { claim: "The CoinGecko quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+    ] })]);
+  const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
+    services: createServices(config, { now: () => now, fetch: async () => Response.json({
+      solana: { usd: 60, last_updated_at: staleTime / 1000 },
+    }) }),
+  });
+  assert.equal(result.status, "completed");
+  const check = result.report.insights[0].checks.find(row => row.check === "staleness");
+  assert.equal(check?.outcome, "flag");
+  assert.deepEqual(check.evidence.inputs, [{
+    figureId: "f1", measuredAt: new Date(staleTime).toISOString(), publishedAt: new Date(now).toISOString(),
+    limitMinutes: 60, matches: false,
+  }]);
+});
+
+test("model errors, unfinished runs and the turn cap produce distinct run outcomes", async () => {
+  const services = createServices(config, { fetch: async () => Response.json({}), now: () => now });
+  for (const [model, error] of [
+    [new ScriptedModel(() => { throw new Error("upstream-private-error"); }), "llm_error"],
+    [new ScriptedModel(() => "response text is private"), "no_report"],
+    [new ScriptedModel(() => [action("calculate", {})]), "step_limit"],
+    [new ScriptedModel(() => [action("submit_report", { insights: [] })]), "no_insights"],
+  ] as const) {
+    const result = await runAgent({ config: { ...config, agentMaxSteps: 1 }, profile: other, model, services, trigger: "schedule" });
+    assert.equal(result.status, "failed");
+    assert.equal(result.error.code, error);
+    assert.doesNotMatch(JSON.stringify(result), /upstream-private-error|response text is private/);
+  }
+});
