@@ -1,6 +1,6 @@
-import type { ToolId } from "../report/contract.ts";
-import { measures, units } from "../report/contract.ts";
-import { isRecord } from "../sources/live.ts";
+import type { ToolId } from "../report/types.ts";
+import { measures, units } from "../report/types.ts";
+import { isRecord } from "../tools/live.ts";
 
 const str = { type: "string" };
 const int = { type: "integer" };

@@ -3,10 +3,10 @@ import type { Config } from "../config.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
   DroppedInsight, Figure, Insight, InsightDraft, InsightReport, Period, RunError, RunErrorCode, Trigger, UnavailableTool,
-} from "../report/contract.ts";
-import { measures } from "../report/contract.ts";
+} from "../report/types.ts";
+import { measures } from "../report/types.ts";
 import { measureLabels, reachable, requiredTools } from "../report/figures.ts";
-import { isRecord } from "../sources/live.ts";
+import { isRecord } from "../tools/live.ts";
 import { acceptsShape, isFunction, modelTools } from "../tools/schema.ts";
 import { createToolSession } from "../tools/session.ts";
 import type { ToolSession } from "../tools/session.ts";

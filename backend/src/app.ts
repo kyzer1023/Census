@@ -1,11 +1,18 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { RequestListener, ServerResponse } from "node:http";
-import { buildReport } from "./report/build.ts";
-import type { ReportSources } from "./report/build.ts";
+import type { CompanyDirectory } from "./companies/directory.ts";
+import type { CompanyListItem } from "./report/types.ts";
+import { reachable } from "./report/figures.ts";
+import type { Runner } from "./runs/runner.ts";
+import type { ReportStore } from "./runs/store.ts";
 import { serveStatic } from "./static.ts";
 
 interface HandlerDependencies {
-  sources: ReportSources;
-  now?: () => number;
+  directory: CompanyDirectory;
+  store: ReportStore;
+  runner: Runner;
+  adminToken?: string;
+  signal?: AbortSignal;
   staticDir?: string;
 }
 
@@ -34,50 +41,107 @@ function decodePath(raw: string): string | undefined {
   }
 }
 
-export function createHandler({ sources, now, staticDir }: HandlerDependencies): RequestListener {
+const digest = (token: string) => createHash("sha256").update(token).digest();
+
+export function createHandler({ directory, store, runner, adminToken, signal, staticDir }: HandlerDependencies): RequestListener {
+  const tokenHash = adminToken ? digest(adminToken) : undefined;
+
+  async function companies() {
+    const discovered = await directory.list();
+    const entries = new Map(discovered.map(({ profile, holdings }) => [profile.company.id, { company: profile.company, holdings }]));
+    for (const company of store.companies()) if (!entries.has(company.id)) entries.set(company.id, { company, holdings: null });
+    return [...entries.values()];
+  }
+
   return async (request, response) => {
     const method = request.method;
     const head = method === "HEAD";
     const raw = request.url?.split("?", 1)[0] ?? "";
     const pathname = decodePath(raw);
-    if (isApi(pathname ?? raw)) response.setHeader("Access-Control-Allow-Origin", "*");
+    const api = isApi(pathname ?? raw);
+    if (api) response.setHeader("Access-Control-Allow-Origin", "*");
+    const send = (status: number, value: unknown) => sendJson(response, status, value, head);
+    const notFound = () => send(404, { error: "Not found" });
 
     try {
       if (pathname === undefined) {
-        sendJson(response, 400, { error: "Invalid path" }, head);
+        send(400, { error: "Invalid path" });
         return;
+      }
+      if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+        const adminId = /^\/admin\/runs\/([a-z0-9_-]+)$/.exec(pathname)?.[1];
+        if (!tokenHash || !adminId) return notFound();
+        if (method !== "POST") {
+          response.setHeader("Allow", "POST");
+          return send(405, { error: "Method not allowed" });
+        }
+        const header = request.headers.authorization ?? "";
+        if (!header.startsWith("Bearer ") || !timingSafeEqual(digest(header.slice(7)), tokenHash)) {
+          response.setHeader("WWW-Authenticate", "Bearer");
+          return send(401, { error: "Unauthorized" });
+        }
+        const run = await runner.run(adminId, "on_demand", signal);
+        switch (run.status) {
+          case "accepted": return send(202, { status: "running" });
+          case "busy": return send(409, { error: "A run is already in progress" });
+          case "not_found": return notFound();
+          case "unconfigured": return send(503, { error: "The agent is not configured" });
+        }
       }
 
       const health = pathname === "/health";
-      const report = pathname === "/api/reports/dfdv";
-      if (isApi(pathname) && !health && !report) {
-        sendJson(response, 404, { error: "Not found" }, head);
-        return;
+      const directoryRoute = pathname === "/api/companies";
+      const insightsRoute = pathname === "/api/insights";
+      const reportId = pathname === "/api/reports/dfdv" ? "dfdv" :
+        /^\/api\/companies\/([a-z0-9_-]+)\/report$/.exec(pathname)?.[1];
+      if (api && !health && !directoryRoute && !insightsRoute && !reportId) return notFound();
+      if (method !== "GET" && !head && !(api && method === "OPTIONS")) {
+        response.setHeader("Allow", api ? "GET, HEAD, OPTIONS" : "GET, HEAD");
+        return send(405, { error: "Method not allowed" });
       }
-      if ((health || report) && method === "OPTIONS") {
+      const company = reportId
+        ? (await directory.find(reportId))?.company ?? store.companies().find(item => item.id === reportId)
+        : undefined;
+      if (reportId && !company) return notFound();
+      if (api && method === "OPTIONS") {
         response.writeHead(204, {
-          Allow: "GET, HEAD, OPTIONS",
-          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+          Allow: "GET, HEAD, OPTIONS", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
         });
         response.end();
         return;
       }
-      if (method !== "GET" && !head) {
-        response.setHeader("Allow", health || report ? "GET, HEAD, OPTIONS" : "GET, HEAD");
-        sendJson(response, 405, { error: "Method not allowed" }, head);
-        return;
-      }
 
       if (health) {
-        sendJson(response, 200, { status: "ok" }, head);
-      } else if (report) {
-        sendJson(response, 200, await buildReport(sources, now), head);
+        send(200, { status: "ok" });
+      } else if (company) {
+        send(200, store.response(company));
+      } else if (directoryRoute) {
+        const listings: CompanyListItem[] = (await companies()).map(({ company, holdings }) => {
+          const { lastRunAt, lastRunStatus, usingFixture, report } = store.response(company);
+          const checkOutcomes = { pass: 0, flag: 0, fail: 0, unavailable: 0 };
+          for (const insight of report?.insights ?? []) {
+            for (const check of insight.checks) checkOutcomes[check.outcome]++;
+          }
+          return { company, holdings, lastRunAt, lastRunStatus, usingFixture,
+            generatedAt: report?.generatedAt ?? null, insightCount: report?.insights.length ?? 0, checkOutcomes };
+        });
+        send(200, { agentConfigured: runner.configured, companies: listings });
+      } else if (insightsRoute) {
+        const items = (await companies()).flatMap(({ company }) => {
+          const { usingFixture, report } = store.response(company);
+          return report?.insights.map(insight => ({
+            company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture, insight,
+            figures: Object.fromEntries(reachable(insight.figureIds, id => report.figures[id]).map(figure => [figure.id, figure])),
+          })) ?? [];
+        });
+        send(200, { items });
       } else if (!staticDir || !await serveStatic(staticDir, pathname, head, response)) {
-        sendJson(response, 404, { error: "Not found" }, head);
+        notFound();
       }
     } catch {
-      sendJson(response, 500, { error: "Internal server error" }, head);
+      if (!response.headersSent) send(500, { error: "Internal server error" });
+      else response.end();
     }
   };
 }

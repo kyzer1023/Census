@@ -1,6 +1,6 @@
 import type { Config } from "../config.ts";
-import { readStakePool } from "../sources/stake-pool.ts";
-import type { LiveDependencies } from "../sources/live.ts";
+import { readStakePool } from "../tools/stake-pool.ts";
+import type { LiveDependencies } from "../tools/live.ts";
 import { cachedReader } from "./cache.ts";
 import { createCoinGecko } from "./coingecko.ts";
 import { createSec } from "./sec.ts";

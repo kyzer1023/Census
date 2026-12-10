@@ -1,7 +1,7 @@
 import { dfdvProfile } from "./profiles.ts";
 import type { CompanyProfile } from "./profiles.ts";
 import type { Config } from "../config.ts";
-import type { ReportedHoldings } from "../report/contract.ts";
+import type { ReportedHoldings } from "../report/types.ts";
 import { coinGeckoAttribution } from "../tools/coingecko.ts";
 import type { Services } from "../tools/services.ts";
 

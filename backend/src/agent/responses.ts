@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentModel, Conversation, ModelCall, ModelTurn } from "./model.ts";
 import type { Config } from "../config.ts";
-import { isRecord } from "../sources/live.ts";
+import { isRecord } from "../tools/live.ts";
 import type { modelTools } from "../tools/schema.ts";
 import { untilAborted } from "./abort.ts";
 

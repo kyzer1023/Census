@@ -4,7 +4,7 @@ import type { Runner } from "./runner.ts";
 
 export function startScheduler(
   config: Pick<Config, "agentScheduleMinutes" | "agentMaxCompanies">, directory: CompanyDirectory, runner: Runner,
-  timers: Pick<typeof globalThis, "setTimeout" | "clearTimeout"> = globalThis,
+  timers: { setTimeout: (run: () => void, delay: number) => NodeJS.Timeout; clearTimeout: (timer: NodeJS.Timeout) => void } = globalThis,
 ) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;

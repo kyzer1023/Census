@@ -12,7 +12,9 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
-    "fixture": "node --env-file-if-exists=../.env scripts/write-fixture.ts"
+    "fixture": "node scripts/write-fixture.ts",
+    "record": "node --env-file-if-exists=../.env scripts/record.ts",
+    "agent:run": "node --env-file-if-exists=../.env scripts/run.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

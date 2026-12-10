@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseConfig } from "../src/config.ts";
-import type { LiveErrorCode } from "../src/report/types.ts";
-import { createLiveSources } from "../src/sources/index.ts";
+import type { ToolErrorCode } from "../src/report/types.ts";
+import { createServices } from "../src/tools/services.ts";
 
 const key = "example-private-api-key";
 const instant = Date.parse("2026-12-10T00:00:00Z");
@@ -24,14 +24,14 @@ for (const { env, host, header } of requests) {
   const tier = env.COINGECKO_API_TIER ?? "demo";
   test(`CoinGecko ${tier} mode reads its quote from ${host} with ${header ?? "no API key"}`, async () => {
     const calls: Request[] = [];
-    const sources = createLiveSources(parseConfig(env), {
+    const sources = createServices(parseConfig(env), {
       fetch: async (input, init) => {
         calls.push(new Request(input, init));
         return priceResponse();
       },
       now: () => instant,
     });
-    const result = await sources.solPrice();
+    const result = await sources.gecko.price();
     assert.equal(calls.length, 1);
     const [call] = calls;
     const url = new URL(call.url);
@@ -41,16 +41,13 @@ for (const { env, host, header } of requests) {
     assert.equal(call.redirect, "manual");
     assert.equal(result.status, "ok");
     assert.equal(result.fetchedAt, "2026-12-10T00:00:00.000Z");
-    assert.equal(result.data.solUsd, 60);
+    assert.equal(result.data.usd, 60);
     assert.equal(result.data.quotedAt, new Date(quoteTimestamp * 1000).toISOString());
-    assert.equal(result.data.estimatedGrossTreasuryUsd.holdingsAsOf, "2026-12-04");
-    assert.equal(result.data.estimatedGrossTreasuryUsd.usd, 158_023_020);
-    assert.ok(result.data.sourceIds.includes("dfdv-treasury-update"));
     assert.ok(!JSON.stringify(result).includes(key));
   });
 }
 
-const failures: { label: string; fetch: typeof fetch; code: LiveErrorCode }[] = [
+const failures: { label: string; fetch: typeof fetch; code: ToolErrorCode }[] = [
   { label: "rate limits", fetch: async () => new Response(key, { status: 429 }), code: "rate_limited" },
   { label: "HTTP failures", fetch: async () => new Response(key, { status: 503 }), code: "http_error" },
   { label: "invalid JSON", fetch: async () => new Response(`malformed ${key}`), code: "invalid_response" },
@@ -61,10 +58,10 @@ const failures: { label: string; fetch: typeof fetch; code: LiveErrorCode }[] = 
 
 for (const { label, fetch, code } of failures) {
   test(`CoinGecko maps ${label} to ${code}`, async () => {
-    const sources = createLiveSources(parseConfig({ COINGECKO_API_KEY: key }), {
+    const sources = createServices(parseConfig({ COINGECKO_API_KEY: key }), {
       fetch, now: () => instant, timeoutMs: 20,
     });
-    const result = await sources.solPrice();
+    const result = await sources.gecko.price();
     assert.equal(result.status, "unavailable");
     assert.equal(result.error.code, code);
     assert.equal(result.checkedAt, "2026-12-10T00:00:00.000Z");
@@ -76,15 +73,15 @@ test("concurrent reads share a quote and successful TTL starts at settlement", a
   let time = instant;
   let calls = 0;
   const upstream = Promise.withResolvers<Response>();
-  const sources = createLiveSources(parseConfig({}), {
+  const sources = createServices(parseConfig({}), {
     fetch: () => {
       calls += 1;
       return calls === 1 ? upstream.promise : Promise.resolve(priceResponse());
     },
     now: () => time,
   });
-  const first = sources.solPrice();
-  const concurrent = sources.solPrice();
+  const first = sources.gecko.price();
+  const concurrent = sources.gecko.price();
   assert.equal(calls, 1);
   time += 2_000;
   upstream.resolve(priceResponse());
@@ -92,10 +89,10 @@ test("concurrent reads share a quote and successful TTL starts at settlement", a
   assert.equal(firstQuote.status, "ok");
   assert.deepEqual(await concurrent, firstQuote);
   time += 59_999;
-  assert.deepEqual(await sources.solPrice(), firstQuote);
+  assert.deepEqual(await sources.gecko.price(), firstQuote);
   assert.equal(calls, 1);
   time += 1;
-  const refreshed = await sources.solPrice();
+  const refreshed = await sources.gecko.price();
   assert.equal(refreshed.status, "ok");
   assert.notEqual(refreshed.fetchedAt, firstQuote.fetchedAt);
   assert.equal(calls, 2);
@@ -104,16 +101,16 @@ test("concurrent reads share a quote and successful TTL starts at settlement", a
 test("a cached failure expires after 15 seconds and can recover", async () => {
   let time = instant;
   let calls = 0;
-  const sources = createLiveSources(parseConfig({}), {
+  const sources = createServices(parseConfig({}), {
     fetch: async () => ++calls === 1 ? new Response(null, { status: 429 }) : priceResponse(),
     now: () => time,
   });
-  const failure = await sources.solPrice();
+  const failure = await sources.gecko.price();
   assert.equal(failure.status, "unavailable");
   time += 14_999;
-  assert.deepEqual(await sources.solPrice(), failure);
+  assert.deepEqual(await sources.gecko.price(), failure);
   assert.equal(calls, 1);
   time += 1;
-  assert.equal((await sources.solPrice()).status, "ok");
+  assert.equal((await sources.gecko.price()).status, "ok");
   assert.equal(calls, 2);
 });

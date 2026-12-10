@@ -3,12 +3,13 @@ import type { Rational } from "../calc/rational.ts";
 import { evaluate } from "../calc/expression.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
-  CheckOutcome, Figure, DerivedFigure, InputFigure, MeasureId, Unit, ToolCallRecord, UnavailableTool,
-} from "../report/contract.ts";
-import { measures, units } from "../report/contract.ts";
-import type { LiveSource, SourceLink } from "../report/types.ts";
-import { isRecord } from "../sources/live.ts";
-import { isPublicKey } from "../sources/solana-addresses.ts";
+  Figure, DerivedFigure, InputFigure, MeasureId, Unit, ToolCallRecord, UnavailableTool,
+} from "../report/types.ts";
+import { measures, units } from "../report/types.ts";
+import type { LiveSource } from "./live.ts";
+import type { SourceLink } from "../report/types.ts";
+import { isRecord } from "../tools/live.ts";
+import { isPublicKey } from "../tools/solana-addresses.ts";
 import { coinGeckoAttribution, entityIdPattern, solPriceUrl, treasuryUrl } from "./coingecko.ts";
 import { filingMatch } from "./evidence.ts";
 import type { FilingMatch } from "./evidence.ts";
@@ -276,7 +277,3 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
 }
 
 export type ToolSession = ReturnType<typeof createToolSession>;
-export function lastComparisonOutcome(outcomes: CheckOutcome[]): CheckOutcome {
-  if (outcomes.includes("flag")) return "flag";
-  return outcomes.includes("unavailable") ? "unavailable" : "pass";
-}

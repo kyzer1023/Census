@@ -1,4 +1,4 @@
-import type { LiveSource } from "../report/types.ts";
+import type { LiveSource } from "./live.ts";
 
 type Entry<T> = { pending: Promise<LiveSource<T>> } | { value: LiveSource<T>; expiresAt: number };
 

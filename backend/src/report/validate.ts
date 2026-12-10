@@ -1,6 +1,6 @@
-import type { InsightReport, RunError, UnavailableTool } from "./contract.ts";
-import { measures, units } from "./contract.ts";
-import { isRecord } from "../sources/live.ts";
+import type { InsightReport, RunError, UnavailableTool } from "./types.ts";
+import { measures, units } from "./types.ts";
+import { isRecord } from "../tools/live.ts";
 import { entityIdPattern } from "../tools/coingecko.ts";
 import { isDate } from "../tools/sec.ts";
 

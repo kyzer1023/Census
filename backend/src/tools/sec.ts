@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { cachedReader } from "./cache.ts";
-import { fetchJson, isRecord, readLive, SourceError } from "../sources/live.ts";
-import type { LiveDependencies } from "../sources/live.ts";
+import { fetchJson, isRecord, readLive, SourceError } from "../tools/live.ts";
+import type { LiveDependencies } from "../tools/live.ts";
 
 const archives = "https://www.sec.gov/Archives/edgar/data/";
 const filePattern = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,179}$/;

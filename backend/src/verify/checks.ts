@@ -5,7 +5,7 @@ import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
   CheckResult, CheckOutcome, CrossSourceComparison, Figure, InputFigure, InsightDraft, PoolIdentity,
   StalenessInput, VerificationCriteria, ToolId,
-} from "../report/contract.ts";
+} from "../report/types.ts";
 import { measureLabels, perShareMeasures } from "../report/figures.ts";
 import { dateKey } from "../tools/sec.ts";
 import type { ToolSession } from "../tools/session.ts";
@@ -171,7 +171,7 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
         const amount = response.status === "ok" ? response.figures.find(figure => figure.measure === "sol_holdings") : undefined;
         const perShare = response.status === "ok" ? response.figures.find(figure => figure.measure === "coingecko_sol_per_share") : undefined;
         const otherDate = amount?.kind === "input" ? amount.source.recordDate : undefined;
-        if (!amount || !perShare || !otherDate || otherDate !== filingDate || perShare.value === "0") {
+        if (!amount || !perShare || perShare.value === "0") {
           comparisons.push({ ...missing, otherDate });
           continue;
         }
@@ -179,7 +179,9 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
           label: "CoinGecko-implied common shares", measure: "implied_share_count", unit: "shares",
           expression: "holdings / per_share", inputs: { holdings: amount.id, per_share: perShare.id },
         }, "runtime");
-        comparisons.push(implied.status === "ok" ? await compare(filing, implied.figures[0], otherDate) : missing);
+        if (implied.status !== "ok") comparisons.push(missing);
+        else if (otherDate === filingDate) comparisons.push(await compare(filing, implied.figures[0], otherDate));
+        else comparisons.push({ ...missing, otherDate, otherFigureId: implied.figures[0].id });
       }
     }
 

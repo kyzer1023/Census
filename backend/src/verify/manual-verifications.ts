@@ -1,4 +1,4 @@
-import type { Figure, MeasureId, Verification } from "../report/contract.ts";
+import type { Figure, MeasureId, Verification } from "../report/types.ts";
 
 interface ManualVerification {
   companyId: string;

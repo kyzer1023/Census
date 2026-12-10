@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setImmediate as nextTick } from "node:timers/promises";
+import { ScriptedModel } from "../src/agent/model.ts";
+import type { AgentModel } from "../src/agent/model.ts";
+import { createDirectory } from "../src/companies/directory.ts";
+import { dfdvCompany } from "../src/companies/profiles.ts";
+import { parseConfig } from "../src/config.ts";
+import { isReport } from "../src/report/validate.ts";
+import { createRunner } from "../src/runs/runner.ts";
+import { startScheduler } from "../src/runs/scheduler.ts";
+import { createStore } from "../src/runs/store.ts";
+import { createServices } from "../src/tools/services.ts";
+
+const now = Date.parse("2026-12-10T19:34:05.000Z");
+const config = parseConfig({});
+const read = async () => {
+  const saved: unknown = JSON.parse(await readFile(new URL("../fixtures/dfdv-report.json", import.meta.url), "utf8"));
+  assert.ok(isReport(saved));
+  return saved;
+};
+const successful = new ScriptedModel(i => i === 0 ?
+  [{ name: "coingecko_sol_price", arguments: {} }] :
+  [{ name: "submit_report", arguments: { insights: [
+    { claim: "The SOL quote is {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+  ] } }]);
+const quote = () => Response.json({ solana: { usd: 60, last_updated_at: now / 1000 } });
+
+test("last completed report survives a failed run and survives a process restart", async t => {
+  const root = await mkdtemp(join(tmpdir(), "census-store-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await read();
+  let clock = now;
+  let offline = true;
+  const services = createServices(config, { now: () => clock, fetch: async () =>
+    offline ? new Response(null, { status: 503 }) : quote() });
+  const directory = createDirectory(config, services);
+  const store = await createStore(fixture, root);
+  const model = successful;
+  const runner = createRunner({ model, config, directory, services, store });
+  assert.equal(store.response(dfdvCompany).lastRunStatus, "never_run");
+  const first = await runner.run("dfdv", "on_demand");
+  assert.equal(first.status, "accepted");
+  const failedFirst = await first.finished;
+  assert.equal(failedFirst.lastRunStatus, "failed");
+  assert.equal(failedFirst.lastRunError?.code, "no_insights");
+  assert.equal(failedFirst.usingFixture, true);
+  assert.deepEqual(failedFirst.unavailableTools.map(tool => tool.tool), ["coingecko_price"]);
+
+  clock += 16_000;
+  offline = false;
+  const second = await runner.run("dfdv", "schedule");
+  assert.equal(second.status, "accepted");
+  assert.equal(store.response(dfdvCompany).lastRunStatus, "running");
+  assert.equal(store.response(dfdvCompany).usingFixture, true);
+  assert.deepEqual(store.response(dfdvCompany).unavailableTools.map(tool => tool.tool), ["coingecko_price"]);
+  assert.equal((await runner.run("dfdv", "on_demand")).status, "busy");
+  const completed = await second.finished;
+  assert.equal(completed.lastRunStatus, "completed");
+  assert.equal(completed.lastRunError, null);
+  assert.equal(completed.usingFixture, false);
+  assert.equal(completed.report?.run.trigger, "schedule");
+  assert.equal(completed.report?.insights.length, 1);
+
+  clock += 61_000;
+  offline = true;
+  const third = await runner.run("dfdv", "on_demand");
+  assert.equal(third.status, "accepted");
+  const failedAgain = await third.finished;
+  assert.equal(failedAgain.lastRunStatus, "failed");
+  assert.equal(failedAgain.lastRunAt, new Date(clock).toISOString());
+  assert.equal(failedAgain.lastRunFinishedAt, new Date(clock).toISOString());
+  assert.equal(failedAgain.report?.reportId, completed.report?.reportId);
+
+  await writeFile(join(root, "other.json"), '{"latest":{"status":"completed"}}');
+  const reopened = await createStore(fixture, root);
+  assert.equal(reopened.response(dfdvCompany).report?.reportId, completed.report?.reportId);
+  assert.deepEqual(reopened.response(dfdvCompany).unavailableTools, failedAgain.unavailableTools);
+  assert.equal(reopened.response(dfdvCompany).lastRunStatus, "failed");
+  assert.equal(reopened.companies().length, 1);
+});
+
+test("scheduler starts DFDV first, runs sequentially, and aborts the active company on stop", async (t) => {
+  const seen: string[] = [];
+  const startedDfdv = Promise.withResolvers<void>();
+  const startedSample = Promise.withResolvers<void>();
+  const sampleStopped = Promise.withResolvers<void>();
+  const releaseDfdv = Promise.withResolvers<void>();
+  const services = createServices(config, { now: () => now, fetch: async (input) => {
+    const url = String(input);
+    if (url.includes("/entities/list")) return Response.json([{ id: "abc", symbol: "ABC.US" }]);
+    if (url.includes("/companies/public_treasury/solana")) return Response.json({
+      companies: [{ symbol: "ABC.US", name: "Sample Company", total_holdings: 4000000 }],
+    });
+    return quote();
+  } });
+  const directory = createDirectory(config, services);
+  const store = await createStore(await read());
+  const model: AgentModel = {
+    identity: successful.identity,
+    async next(conversation, _tools, signal) {
+      if (conversation.input[0].content === "Research Sample Company and submit a report.") {
+        seen.push("abc");
+        startedSample.resolve();
+        await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+        sampleStopped.resolve();
+        return { output: [], text: "" };
+      }
+      if (conversation.input.length === 1) {
+        seen.push("dfdv");
+        startedDfdv.resolve();
+        await releaseDfdv.promise;
+      }
+      return successful.next(conversation);
+    },
+  };
+  const runner = createRunner({ model, config, directory, services, store });
+  const scheduled: { callback: () => void; delay: number }[] = [];
+  const timers = {
+    setTimeout(callback: () => void, delay: number) {
+      scheduled.push({ callback, delay });
+      return setTimeout(() => {}, 30_000);
+    },
+    clearTimeout,
+  };
+  const disabled = startScheduler({ agentScheduleMinutes: 0, agentMaxCompanies: 10 }, directory, runner, timers);
+  disabled();
+  assert.equal(scheduled.length, 0);
+  const stop = startScheduler(config, directory, runner, timers);
+  t.after(() => { releaseDfdv.resolve(); stop(); });
+  assert.equal(scheduled[0].delay, 0);
+  scheduled[0].callback();
+  await startedDfdv.promise;
+  assert.deepEqual(seen, ["dfdv"]);
+  assert.equal(store.response(dfdvCompany).lastRunStatus, "running");
+  releaseDfdv.resolve();
+  await startedSample.promise;
+  assert.equal(store.response(dfdvCompany).lastRunStatus, "completed");
+  assert.deepEqual(seen, ["dfdv", "abc"]);
+  stop();
+  await sampleStopped.promise;
+  await nextTick();
+  const sample = await directory.find("abc");
+  assert.ok(sample);
+  assert.equal(store.response(sample.company).lastRunError?.code, "run_timeout");
+  assert.equal(scheduled.length, 1);
+});

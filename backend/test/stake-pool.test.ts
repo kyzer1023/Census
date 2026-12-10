@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseConfig } from "../src/config.ts";
-import { createLiveSources } from "../src/sources/index.ts";
+import { createServices } from "../src/tools/services.ts";
 
 const pool = "pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP";
 const program = "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY";
@@ -64,13 +64,13 @@ function solanaFetch(
 test("decodes the pool and ranks validators using active plus transient lamports", async () => {
   const requests: unknown[] = [];
   const fetch = solanaFetch();
-  const sources = createLiveSources(parseConfig({}), {
+  const sources = createServices(parseConfig({}), {
     fetch: async (url, options) => {
       requests.push(JSON.parse(String(options?.body)));
       return fetch(url, options);
     },
   });
-  const result = await sources.stakePool();
+  const result = await sources.pool(pool);
   assert.deepEqual(requests, [
     {
       jsonrpc: "2.0", id: 1, method: "getAccountInfo",
@@ -107,7 +107,7 @@ test("reads the reserve balance when updated validator stake exceeds the recorde
   const validators = listBytes();
   validators.writeBigUInt64LE(11n * sol, 9);
   const fetch = solanaFetch(undefined, account(validators), { owner: stakeProgram, lamports: 10_125_000_000 });
-  const result = await createLiveSources(parseConfig({}), { fetch }).stakePool();
+  const result = await createServices(parseConfig({}), { fetch }).pool(pool);
   assert.equal(result.status, "ok");
   assert.equal(result.data.validatorStakeSol, 61);
   assert.equal(result.data.totalPoolSol, 60);
@@ -127,7 +127,7 @@ test("rejects invalid pool, validator list, and reserve accounts", async () => {
     solanaFetch(undefined, undefined, { owner: program, lamports: 10_000_000_000 }),
   ];
   for (const fetch of cases) {
-    const result = await createLiveSources(parseConfig({}), { fetch }).stakePool();
+    const result = await createServices(parseConfig({}), { fetch }).pool(pool);
     assert.equal(result.status, "unavailable");
     assert.equal(result.error.code, "invalid_response");
   }
@@ -135,7 +135,7 @@ test("rejects invalid pool, validator list, and reserve accounts", async () => {
 
 test("one deadline also aborts the second Solana RPC read", async () => {
   const signals: (AbortSignal | null | undefined)[] = [];
-  const sources = createLiveSources(parseConfig({}), {
+  const sources = createServices(parseConfig({}), {
     fetch: (_input, init) => {
       signals.push(init?.signal);
       if (signals.length === 1) return Promise.resolve(rpcResponse(account(poolBytes())));
@@ -143,7 +143,7 @@ test("one deadline also aborts the second Solana RPC read", async () => {
     },
     timeoutMs: 20,
   });
-  const result = await sources.stakePool();
+  const result = await sources.pool(pool);
   assert.equal(result.status, "unavailable");
   assert.equal(result.error.code, "timeout");
   assert.equal(signals.length, 2);
@@ -156,7 +156,7 @@ test("the Solana cache is independent of the quote cache and expires after five 
   let rpcCalls = 0;
   let quoteCalls = 0;
   const fetch = solanaFetch();
-  const sources = createLiveSources(parseConfig({}), {
+  const sources = createServices(parseConfig({}), {
     fetch: (url, init) => {
       if (String(url).includes("coingecko.com")) {
         quoteCalls += 1;
@@ -168,19 +168,19 @@ test("the Solana cache is independent of the quote cache and expires after five 
     now: () => time,
   });
   const [first, duplicate, rateLimited] = await Promise.all([
-    sources.stakePool(), sources.stakePool(), sources.solPrice(),
+    sources.pool(pool), sources.pool(pool), sources.gecko.price(),
   ]);
   assert.equal(first.status, "ok");
   assert.deepEqual(duplicate, first);
   assert.equal(rateLimited.status, "unavailable");
   assert.equal(rpcCalls, 2);
   time = 299_999;
-  assert.deepEqual(await sources.stakePool(), first);
-  assert.equal((await sources.solPrice()).status, "unavailable");
+  assert.deepEqual(await sources.pool(pool), first);
+  assert.equal((await sources.gecko.price()).status, "unavailable");
   assert.equal(quoteCalls, 2);
   assert.equal(rpcCalls, 2);
   time += 1;
-  const updated = await sources.stakePool();
+  const updated = await sources.pool(pool);
   assert.equal(updated.status, "ok");
   assert.notEqual(updated.fetchedAt, first.fetchedAt);
   assert.equal(rpcCalls, 4);

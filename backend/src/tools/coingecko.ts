@@ -1,7 +1,7 @@
 import type { Config } from "../config.ts";
 import { cachedReader } from "./cache.ts";
-import { fetchJson, isRecord, readLive, SourceError } from "../sources/live.ts";
-import type { LiveDependencies } from "../sources/live.ts";
+import { fetchJson, isRecord, readLive, SourceError } from "../tools/live.ts";
+import type { LiveDependencies } from "../tools/live.ts";
 
 export const coinGeckoAttribution = { text: "Data powered by CoinGecko", url: "https://www.coingecko.com/en/api" };
 export const entityIdPattern = /^[a-z0-9][a-z0-9_-]{0,100}$/;

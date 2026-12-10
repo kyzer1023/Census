@@ -1,62 +1,190 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { buildReport } from "../src/report/build.ts";
+import { generateFixture } from "../scripts/fixture.ts";
+import { replayRecordings } from "../scripts/recordings.ts";
+import { ScriptedModel } from "../src/agent/model.ts";
+import { runAgent } from "../src/agent/runtime.ts";
 import { parseConfig } from "../src/config.ts";
-import { createLiveSources } from "../src/sources/index.ts";
+import { isReport } from "../src/report/validate.ts";
+import { createServices } from "../src/tools/services.ts";
+import type { CompanyProfile } from "../src/companies/profiles.ts";
 
-const now = () => Date.parse("2026-12-10T00:00:00Z");
-const sources = createLiveSources(parseConfig({}), {
-  fetch: async () => new Response(null, { status: 503 }),
-  now,
+const fixtureFile = new URL("../fixtures/dfdv-report.json", import.meta.url);
+const config = parseConfig({});
+const replay = replayRecordings(config.solanaRpcUrl);
+const stored = JSON.parse(await readFile(fixtureFile, "utf8"));
+
+test("the recorded sources reproduce the DFDV benchmark through the agent runtime", async () => {
+  const report = await generateFixture();
+  assert.equal(isReport(stored), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(report)), stored);
+  assert.equal(report.insights.length, 4);
+  assert.deepEqual(report.droppedInsights, []);
+  assert.deepEqual(report.unavailableTools, []);
+  const [gross, net, dollars, pool] = report.insights;
+  const figures = gross.figureIds.map(id => report.figures[id]);
+  assert.deepEqual(figures.slice(0, 4).map(figure => figure.value), ["2311523", "2549137", "32800000", "40300000"]);
+  assert.deepEqual(figures.slice(4).map(figure => figure.display), ["0.0705", "0.0633", "-10.24%"]);
+  assert.equal(net.reportedBy, "DFDV");
+  assert.equal(net.measure, "net_sol_per_share_constant_price");
+  assert.match(net.claim, /rose 22.8%/);
+  const reportNet = report.figures[net.figureIds[0]];
+  assert.ok(reportNet.kind === "input" && reportNet.source.passage?.includes("$117.99"));
+  assert.match(dollars.claim, /CoinGecko/);
+  assert.match(pool.claim, /100%/);
+  assert.equal(pool.checks.find(check => check.check === "pool_identity")?.outcome, "pass");
+  assert.ok(Object.values(report.figures).every(figure => figure.verification.status === "unverified"));
+  const withoutProvenance = structuredClone(stored);
+  delete withoutProvenance.figures[gross.figureIds[0]];
+  assert.equal(isReport(withoutProvenance), false);
 });
 
-test("the dated inputs produce the MVP's gross per-share comparison", async () => {
-  const { historical } = await buildReport(sources, now);
-  const [august, september] = historical.snapshots;
-  assert.equal(august.asOf, "2026-08-12");
-  assert.equal(september.asOf, "2026-09-30");
-  assert.equal(august.solAndEquivalents, 2_311_523);
-  assert.equal(september.solAndEquivalents, 2_549_137);
-  assert.equal(august.adjustedCommonShares, 32_800_000);
-  assert.equal(september.adjustedCommonShares, 40_300_000);
-  assert.equal(august.grossSolPerAdjustedShare.toFixed(4), "0.0705");
-  assert.equal(september.grossSolPerAdjustedShare.toFixed(4), "0.0633");
-  assert.equal(historical.changes.solAndEquivalents.absolute, 237_614);
-  assert.equal(Math.round(historical.changes.solAndEquivalents.relative * 100), 10);
-  assert.equal(Math.round(historical.changes.adjustedCommonShares.relative * 100), 23);
-  assert.equal(Math.round(historical.changes.grossSolPerAdjustedShare.relative * 100), -10);
-  assert.equal(historical.dfdvReportedNetMetric.relativeChange, 0.228);
-  assert.equal(historical.dfdvReportedNetMetric.reportedBy, "DFDV");
+test("a CoinGecko treasury outage keeps the DFDV filing insights and reports the unavailable comparison", async () => {
+  const report = await generateFixture(async (input, init) => String(input).includes("/public_treasury/defi-dev")
+    ? new Response("rate limited", { status: 429 }) : replay(input, init));
+  const gross = report.insights.find(insight => insight.measure === "gross_sol_per_adjusted_share");
+  assert.equal(gross?.checks.find(check => check.check === "cross_source")?.outcome, "unavailable");
+  assert.deepEqual(report.unavailableTools.map(item => [item.tool, item.error.code]), [["coingecko_treasury", "rate_limited"]]);
+  assert.equal(report.insights.length, 4);
 });
 
-test("the committed fixture matches the report's filing inputs and source links", async () => {
-  const url = new URL("../fixtures/dfdv-report.json", import.meta.url);
-  const fixture: unknown = JSON.parse(await readFile(url, "utf8"));
-  assert.ok(fixture && typeof fixture === "object");
-  assert.ok("historical" in fixture && "company" in fixture && "sources" in fixture);
-  const { historical, company, sources: reportSources } = await buildReport(sources, now);
-  assert.deepEqual(fixture.historical, historical);
-  assert.deepEqual(fixture.company, company);
-  assert.deepEqual(fixture.sources, reportSources);
+test("a Solana RPC outage drops only the pool insight and reports the RPC tool", async () => {
+  const report = await generateFixture(async (input, init) => String(input) === config.solanaRpcUrl
+    ? new Response("unavailable", { status: 503 }) : replay(input, init));
+  assert.equal(report.insights.length, 3);
+  assert.deepEqual(report.droppedInsights.map(item => item.reason), ["tool_unavailable"]);
+  assert.deepEqual(report.unavailableTools.map(item => item.tool), ["solana_stake_pool"]);
 });
 
-test("configuration defaults and failures identify the variable without leaking its value", () => {
-  const defaults = parseConfig({});
-  assert.equal(defaults.port, 8787);
-  assert.equal(defaults.host, "0.0.0.0");
-  assert.equal(defaults.coinGeckoApiTier, "demo");
-  assert.equal(defaults.coinGeckoApiKey, undefined);
-  assert.equal(defaults.solanaRpcUrl, "https://api.mainnet-beta.solana.com/");
-  assert.equal(parseConfig({ PORT: "9000", HOST: "::1" }).port, 9000);
-  assert.throws(() => parseConfig({ PORT: "65536" }), /PORT must/);
-  assert.throws(() => parseConfig({ HOST: "https://localhost" }), /HOST must/);
-  assert.throws(() => parseConfig({ COINGECKO_API_TIER: "private" }), /COINGECKO_API_TIER must/);
-  assert.throws(() => parseConfig({ COINGECKO_API_KEY: "secret\nvalue" }), {
-    message: "COINGECKO_API_KEY must contain only visible ASCII characters.",
+test("a valid stake pool with a different mint fails identity without being a tool outage", async () => {
+  const report = await generateFixture(async (input, init) => {
+    const response = await replay(input, init);
+    if (String(input) !== config.solanaRpcUrl) return response;
+    const rpc = await response.json() as { result: { value: { data: string[] } | { data: string[] }[] } };
+    const account = Array.isArray(rpc.result.value) ? rpc.result.value[0] : rpc.result.value;
+    const data = Buffer.from(account.data[0], "base64");
+    data.fill(1, 162, 194);
+    account.data[0] = data.toString("base64");
+    return Response.json(rpc);
   });
-  assert.throws(() => parseConfig({ SOLANA_RPC_URL: "ftp://secret.example" }), {
-    message: "SOLANA_RPC_URL must be an HTTP or HTTPS URL without userinfo or a fragment.",
+  assert.deepEqual(report.unavailableTools, []);
+  assert.equal(report.insights.length, 3);
+  const rejected = report.droppedInsights[0];
+  assert.equal(rejected.reason, "check_failed");
+  const check = rejected.checks?.find(row => row.check === "pool_identity");
+  assert.equal(check?.outcome, "fail");
+  assert.ok(check && check.evidence.accounts[0].mint !== check.evidence.accounts[0].expectedMint);
+});
+
+const other: CompanyProfile = {
+  company: { id: "sample", name: "Sample Treasury", ticker: "SAMPLE", coingeckoEntityId: "sample" },
+};
+const source = "https://www.sec.gov/Archives/edgar/data/123/000000012326000012/sample.htm";
+const asOf = "2026-09-30";
+const passage = "As of September 30, 2026, the company held 200 SOL and had 80 adjusted common shares outstanding.";
+const sharePassage = "As of October 1, 2026, the company disclosed 82 adjusted common shares.";
+const now = Date.parse("2026-12-10T10:00:00Z");
+
+function otherFetch(balance = 200): typeof fetch {
+  return async (input) => {
+    const url = String(input);
+    if (url.includes("company_tickers")) return Response.json({ 0: { cik_str: 123, ticker: "SAMPLE" } });
+    if (url.includes("/submissions/")) return Response.json({ filings: { recent: {
+      accessionNumber: ["0000000123-26-000012"], filingDate: ["2026-11-12"], reportDate: [asOf],
+      form: ["8-K"], primaryDocument: ["sample.htm"],
+    } } });
+    if (url.includes("index.json")) return Response.json({ directory: { item: [{ name: "sample.htm" }] } });
+    if (url === source) return new Response("<title>Sample filing</title><p>" + passage + "</p><p>" + sharePassage + "</p>");
+    if (url.includes("/transaction_history")) return Response.json({ transactions: [
+      { date: Date.parse(asOf), coin_id: "solana", holding_balance: balance },
+    ] });
+    if (url.endsWith("/public_treasury/sample")) return Response.json({ id: "sample", holdings: [
+      { coin_id: "solana", amount: balance, amount_per_share: 2.5 },
+    ] });
+    return new Response(null, { status: 404 });
+  };
+}
+
+const action = (name: string, args: object) => ({ name, arguments: args });
+function oneCompanyModel(options: { variant?: "holdings" | "compare"; additionalDrafts?: boolean } = {}) {
+  return new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_list_filings", { ticker: "SAMPLE", forms: ["8-K"], limit: 1 })];
+    if (i === 1) return [action("sec_filing_documents", { cik: "123", accession: "0000000123-26-000012" })];
+    if (i === 2) return [action("sec_fetch_document", { url: source })];
+    if (i === 3) return [action("sec_find_passages", {
+      documentId: (prior[2] as { data: { documentId: string } }).data.documentId, query: "200 SOL", maxResults: 1,
+    })];
+    const documentId = (prior[2] as { data: { documentId: string } }).data.documentId;
+    const extract = (measure: string, unit: string, value: string, cited = passage, measurement = asOf) =>
+      action("sec_extract_figure", { documentId, label: measure, measure, unit, value, asOf: measurement, passage: cited });
+    if (i === 4) return [
+      extract("sol_holdings", "SOL", "200"), extract("adjusted_common_shares", "shares", "80"),
+      extract("sol_holdings", "SOL", "201"), extract("sol_holdings", "SOL", "200", "Invented prose"),
+      extract("sol_holdings", "SOL", "200", passage, "2026-09-29"),
+    ];
+    if (i === 9) return [
+      action("calculate", { label: "Gross SOL per adjusted share", measure: "gross_sol_per_adjusted_share",
+        unit: "SOL_per_share", expression: "sol / shares", inputs: { sol: "f1", shares: "f2" } }),
+      action("coingecko_treasury", { entityId: "sample" }),
+    ];
+    const period = { kind: "historical", dates: [asOf] };
+    const make = (claim: string, figureIds: string[], measure = "gross_sol_per_adjusted_share", periodKind = period) =>
+      ({ claim, figureIds, measure, period: periodKind });
+    const primary = options.variant === "compare"
+      ? make("Gross SOL per adjusted share was {f6} and CoinGecko's SOL per share was {f8}.", ["f6", "f8"])
+      : make("Gross SOL per adjusted share was {f6}.", ["f6"]);
+    const extra = options.additionalDrafts ? [
+      make("The missing value is {f200}.", ["f6"]),
+      make("Gross SOL per share was 12.", ["f6"]),
+      make("A statement without evidence.", []),
+      make("The filing says {f3}.", ["f3"], "sol_holdings"),
+      make("The filing says {f4}.", ["f4"], "sol_holdings"),
+      make("The filing says {f5}.", ["f5"], "sol_holdings"),
+      make("The filing says {f1}.", ["f1"], "sol_holdings", { kind: "historical", dates: ["2026-10-01"] }),
+      { ...primary, verification: { status: "verified", verifiedBy: "Selina" } },
+    ] : [];
+    return [action("submit_report", { insights: [primary, ...extra] })];
   });
-  assert.throws(() => parseConfig({ DFDVSOL_STAKE_POOL_ADDRESS: "invalid" }), /DFDVSOL_STAKE_POOL_ADDRESS must/);
+}
+
+test("the same runtime researches a second company and checks same-date implied shares", async () => {
+  const result = await runAgent({ config, profile: other, model: oneCompanyModel({ additionalDrafts: true }),
+    services: createServices(config, { fetch: otherFetch(), now: () => now }), trigger: "schedule" });
+  assert.equal(result.status, "completed");
+  assert.equal(result.report.company.ticker, "SAMPLE");
+  assert.equal(result.report.insights[0].claim, "Gross SOL per adjusted share was 2.5.");
+  const cross = result.report.insights[0].checks.find(check => check.check === "cross_source");
+  assert.equal(cross?.outcome, "pass");
+  assert.equal(cross.evidence.comparisons.length, 2);
+  const shares = cross.evidence.comparisons[1].otherFigureId;
+  assert.ok(shares);
+  assert.equal(result.report.figures[shares].value, "80");
+  assert.equal(result.report.toolCalls.find(call => call.figureIds.includes(shares))?.initiator, "runtime");
+  assert.equal(result.report.insights[1].checks.find(check => check.check === "staleness")?.outcome, "flag");
+  assert.deepEqual(result.report.droppedInsights.map(dropped => dropped.reason), [
+    "unbacked_figure", "unbacked_number", "no_figures", "check_failed", "check_failed", "check_failed", "invalid",
+  ]);
+  assert.deepEqual(result.report.droppedInsights.slice(3, 6).map(dropped =>
+    dropped.checks?.find(check => check.check === "source_recomputation")?.outcome), ["fail", "fail", "fail"]);
+  assert.equal(result.report.figures.f1.verification.status, "unverified");
+  const input = result.report.figures.f1;
+  assert.ok(input.kind === "input");
+  assert.equal(input.measuredAt, asOf);
+  assert.equal(input.publishedAt, "2026-11-12");
+});
+
+test("source disagreement and mixed per-share measures remain published with evidence", async () => {
+  const result = await runAgent({ config, profile: other, model: oneCompanyModel({ variant: "compare" }),
+    services: createServices(config, { fetch: otherFetch(250), now: () => now }), trigger: "schedule" });
+  assert.equal(result.status, "completed");
+  const insight = result.report.insights[0];
+  assert.equal(insight.checks.find(check => check.check === "measure_distinction")?.outcome, "flag");
+  const cross = insight.checks.find(check => check.check === "cross_source");
+  assert.equal(cross?.outcome, "flag");
+  const [comparison] = cross.evidence.comparisons;
+  assert.ok(comparison.otherFigureId && comparison.differenceFigureId);
+  assert.equal(result.report.figures[comparison.filingFigureId].value, "200");
+  assert.equal(result.report.figures[comparison.otherFigureId].value, "250");
+  assert.equal(result.report.figures[comparison.differenceFigureId].display, "25%");
 });

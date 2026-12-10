@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { resolve } from "node:path";
-import { DFDVSOL_POOL_ADDRESS, isPublicKey } from "./sources/solana-addresses.ts";
+import { DFDVSOL_POOL_ADDRESS, isPublicKey } from "./tools/solana-addresses.ts";
 
 function boundedNumber(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number, integer = true) {
   const raw = env[name] ?? String(fallback);

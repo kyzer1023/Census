@@ -1,4 +1,4 @@
-import type { Figure, MeasureId, ToolId } from "./contract.ts";
+import type { Figure, MeasureId, ToolId } from "./types.ts";
 
 export const measureLabels: Record<MeasureId, string> = {
   sol_holdings: "SOL holdings",

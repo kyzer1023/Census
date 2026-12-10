@@ -19,6 +19,7 @@ WORKDIR /app
 ENV NODE_ENV=production STATIC_DIR=/app/web
 COPY --from=backend /build/backend/package.json ./
 COPY --from=backend /build/backend/dist/ ./dist/
+COPY backend/fixtures/dfdv-report.json ./fixtures/
 COPY --from=mobile /build/mobile/dist/ ./web/
 USER node
 EXPOSE 8787

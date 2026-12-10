@@ -1,6 +1,6 @@
 import type { Config } from "../config.ts";
-import type { CompanyRef } from "../report/contract.ts";
-import { DFDVSOL_MINT } from "../sources/solana-addresses.ts";
+import type { CompanyRef } from "../report/types.ts";
+import { DFDVSOL_MINT } from "../tools/solana-addresses.ts";
 
 export interface CompanyProfile {
   company: CompanyRef;

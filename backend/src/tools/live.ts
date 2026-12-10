@@ -1,4 +1,8 @@
-import type { LiveErrorCode, LiveSource } from "../report/types.ts";
+import type { IsoDateTime, ToolError, ToolErrorCode } from "../report/types.ts";
+
+export type LiveSource<T> =
+  | { status: "ok"; fetchedAt: IsoDateTime; data: T }
+  | { status: "unavailable"; checkedAt: IsoDateTime; error: ToolError };
 
 export interface LiveDependencies {
   fetch: typeof fetch;
@@ -6,7 +10,7 @@ export interface LiveDependencies {
   timeoutMs: number;
 }
 
-const messages: Record<LiveErrorCode, string> = {
+const messages: Record<ToolErrorCode, string> = {
   unauthorized: "The upstream service declined access.",
   timeout: "The upstream service did not respond in time.",
   rate_limited: "The upstream service rate limit was reached.",
@@ -16,9 +20,9 @@ const messages: Record<LiveErrorCode, string> = {
 };
 
 export class SourceError extends Error {
-  readonly code: LiveErrorCode;
+  readonly code: ToolErrorCode;
 
-  constructor(code: LiveErrorCode) {
+  constructor(code: ToolErrorCode) {
     super(messages[code]);
     this.code = code;
   }

@@ -1,178 +1,1507 @@
 {
-  "schemaVersion": 1,
-  "generatedAt": "2026-12-10T17:47:03.063Z",
+  "schemaVersion": 2,
+  "reportId": "dfdv-fixture-2026-12-10",
   "company": {
+    "id": "dfdv",
     "name": "DeFi Development Corp.",
     "ticker": "DFDV",
-    "secCik": "1805526"
+    "secCik": "1805526",
+    "coingeckoEntityId": "defi-dev"
   },
-  "historical": {
-    "snapshots": [
-      {
-        "asOf": "2026-08-12",
-        "solAndEquivalents": 2311523,
-        "adjustedCommonShares": 32800000,
-        "sourceIds": [
-          "dfdv-q3-letter"
-        ],
-        "verification": {
-          "status": "provisional",
-          "note": "The letter reports 2,311,523 SOL and equivalents to the unit and rounds adjusted common shares to 32.8 million. Selina will verify the inputs."
-        },
-        "grossSolPerAdjustedShare": 0.07047326219512196
-      },
-      {
-        "asOf": "2026-09-30",
-        "solAndEquivalents": 2549137,
-        "adjustedCommonShares": 40300000,
-        "sourceIds": [
-          "dfdv-q3-results",
-          "dfdv-q3-letter"
-        ],
-        "verification": {
-          "status": "provisional",
-          "note": "The earnings release reports 2,549,137 SOL and equivalents to the unit. The letter rounds adjusted common shares to 40.3 million. Selina will verify the inputs."
-        },
-        "grossSolPerAdjustedShare": 0.06325401985111663
-      }
-    ],
-    "changes": {
-      "solAndEquivalents": {
-        "start": 2311523,
-        "end": 2549137,
-        "absolute": 237614,
-        "relative": 0.10279542967991233
-      },
-      "adjustedCommonShares": {
-        "start": 32800000,
-        "end": 40300000,
-        "absolute": 7500000,
-        "relative": 0.22865853658536586
-      },
-      "grossSolPerAdjustedShare": {
-        "start": 0.07047326219512196,
-        "end": 0.06325401985111663,
-        "absolute": -0.007219242344005325,
-        "relative": -0.10243945177416562
-      }
-    },
-    "calculation": {
-      "metric": "gross_sol_per_adjusted_share",
-      "formula": "Reported SOL and equivalents / adjusted common shares",
-      "steps": [
-        "Divide reported SOL and equivalents by adjusted common shares for each filing date.",
-        "Subtract the starting value from the ending value to get the absolute change.",
-        "Divide the absolute change by the starting value to get the relative change."
-      ],
-      "caveats": [
-        "DFDV's adjusted share count includes common shares outstanding, shares underlying restricted stock units, and vested options. It excludes convertible debt conversion and incremental warrant shares and makes no prepaid-forward adjustment.",
-        "The disclosed adjusted share counts are rounded, so the per-share results are estimates.",
-        "The gross calculation excludes cash, debt, and preferred claims."
-      ]
-    },
-    "finding": "Adjusted common shares grew faster than reported SOL holdings, so gross SOL per adjusted share fell.",
-    "dfdvReportedNetMetric": {
-      "label": "SOL per share (SPS)",
-      "reportedBy": "DFDV",
-      "relativeChange": 0.228,
-      "basis": "Constant SOL price of $117.99 on both dates, with convertible debt at outstanding principal",
-      "period": "From August 12 through September 30",
-      "methodologySourceId": "dfdv-q3-letter",
-      "note": "DFDV's net calculation includes cash and deducts debt and preferred claims. Census relays the reported result without recomputing it. The net and gross figures use different inputs and cannot be compared directly."
+  "generatedAt": "2026-12-10T19:34:04.473Z",
+  "run": {
+    "id": "fixture-2026-12-10",
+    "trigger": "fixture",
+    "startedAt": "2026-12-10T19:34:04.473Z",
+    "finishedAt": "2026-12-10T19:34:04.473Z",
+    "model": {
+      "provider": "Census",
+      "model": "scripted"
     }
   },
-  "live": {
-    "solPrice": {
-      "status": "ok",
-      "fetchedAt": "2026-12-10T17:47:03.063Z",
-      "data": {
-        "solUsd": 59.24,
-        "quotedAt": "2026-12-10T17:46:18.000Z",
-        "estimatedGrossTreasuryUsd": {
-          "usd": 156021395.08,
-          "solAndEquivalents": 2633717,
-          "holdingsAsOf": "2026-12-04",
-          "formula": "Latest disclosed SOL and equivalents × CoinGecko SOL/USD quote",
-          "caveat": "The estimate values each SOL equivalent at one SOL and shows gross value before debt and preferred claims."
-        },
-        "attribution": {
-          "text": "Data powered by CoinGecko",
-          "url": "https://www.coingecko.com/en/api"
-        },
-        "sourceIds": [
-          "coingecko-sol-price",
-          "dfdv-treasury-update"
+  "insights": [
+    {
+      "claim": "DFDV's gross SOL per adjusted share moved from 0.0705 to 0.0633, a change of -10.24%, as adjusted shares grew faster than the SOL treasury.",
+      "figureIds": [
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f13",
+        "f14",
+        "f16"
+      ],
+      "measure": "gross_sol_per_adjusted_share",
+      "period": {
+        "kind": "historical",
+        "dates": [
+          "2026-08-12",
+          "2026-09-30"
         ]
+      },
+      "id": "insight-1",
+      "checks": [
+        {
+          "check": "source_recomputation",
+          "outcome": "pass",
+          "summary": "The cited inputs and calculations matched their evidence.",
+          "figureIds": [
+            "f1",
+            "f2",
+            "f3",
+            "f4",
+            "f13",
+            "f14",
+            "f16"
+          ],
+          "evidence": {
+            "mismatches": []
+          }
+        },
+        {
+          "check": "measure_distinction",
+          "outcome": "pass",
+          "summary": "The insight identifies its measure as Gross SOL per adjusted share.",
+          "figureIds": [
+            "f1",
+            "f2",
+            "f3",
+            "f4",
+            "f13",
+            "f14",
+            "f16"
+          ],
+          "evidence": {
+            "measures": [
+              "gross_sol_per_adjusted_share"
+            ]
+          }
+        },
+        {
+          "check": "staleness",
+          "outcome": "pass",
+          "summary": "The inputs match the stated historical measurement dates.",
+          "figureIds": [
+            "f1",
+            "f2",
+            "f3",
+            "f4"
+          ],
+          "evidence": {
+            "inputs": [
+              {
+                "figureId": "f1",
+                "measuredAt": "2026-08-12",
+                "publishedAt": "2026-11-12",
+                "limitMinutes": null,
+                "matches": true
+              },
+              {
+                "figureId": "f2",
+                "measuredAt": "2026-09-30",
+                "publishedAt": "2026-11-12",
+                "limitMinutes": null,
+                "matches": true
+              },
+              {
+                "figureId": "f3",
+                "measuredAt": "2026-08-12",
+                "publishedAt": "2026-11-12",
+                "limitMinutes": null,
+                "matches": true
+              },
+              {
+                "figureId": "f4",
+                "measuredAt": "2026-09-30",
+                "publishedAt": "2026-11-12",
+                "limitMinutes": null,
+                "matches": true
+              }
+            ]
+          }
+        },
+        {
+          "check": "cross_source",
+          "outcome": "unavailable",
+          "figureIds": [
+            "f1",
+            "f17",
+            "f18",
+            "f2",
+            "f19",
+            "f20",
+            "f4",
+            "f23"
+          ],
+          "summary": "A dated CoinGecko comparison was unavailable.",
+          "evidence": {
+            "tolerance": 0.02,
+            "comparisons": [
+              {
+                "filingFigureId": "f1",
+                "otherFigureId": "f17",
+                "differenceFigureId": "f18",
+                "filingDate": "2026-08-12",
+                "otherDate": "2026-08-12",
+                "outcome": "pass"
+              },
+              {
+                "filingFigureId": "f2",
+                "otherFigureId": "f19",
+                "differenceFigureId": "f20",
+                "filingDate": "2026-09-30",
+                "otherDate": "2026-09-28",
+                "outcome": "pass"
+              },
+              {
+                "filingFigureId": "f4",
+                "filingDate": "2026-09-30",
+                "outcome": "unavailable",
+                "otherDate": "2026-11-02",
+                "otherFigureId": "f23"
+              }
+            ],
+            "unavailableTools": []
+          }
+        }
+      ],
+      "sourceIds": [
+        "edgar-8f0ca3676252c906948c1095",
+        "edgar-e4f7898e56f1111eabd4cf13",
+        "cg-treasury-defi-dev"
+      ],
+      "measureLabel": "Gross SOL per adjusted share"
+    },
+    {
+      "claim": "DFDV reported that net SOL per share at a constant SOL price rose 22.8%.",
+      "figureIds": [
+        "f5"
+      ],
+      "measure": "net_sol_per_share_constant_price",
+      "period": {
+        "kind": "historical",
+        "dates": [
+          "2026-08-12",
+          "2026-09-30"
+        ]
+      },
+      "id": "insight-2",
+      "checks": [
+        {
+          "check": "source_recomputation",
+          "outcome": "pass",
+          "summary": "The cited inputs and calculations matched their evidence.",
+          "figureIds": [
+            "f5"
+          ],
+          "evidence": {
+            "mismatches": []
+          }
+        },
+        {
+          "check": "measure_distinction",
+          "outcome": "pass",
+          "summary": "The insight identifies its measure as Company-reported net SOL per share at a constant SOL price.",
+          "figureIds": [
+            "f5"
+          ],
+          "evidence": {
+            "measures": [
+              "net_sol_per_share_constant_price"
+            ]
+          }
+        },
+        {
+          "check": "staleness",
+          "outcome": "pass",
+          "summary": "The inputs match the stated historical measurement dates.",
+          "figureIds": [
+            "f5"
+          ],
+          "evidence": {
+            "inputs": [
+              {
+                "figureId": "f5",
+                "measuredAt": "2026-09-30",
+                "publishedAt": "2026-11-12",
+                "limitMinutes": null,
+                "matches": true
+              }
+            ]
+          }
+        }
+      ],
+      "sourceIds": [
+        "edgar-8f0ca3676252c906948c1095"
+      ],
+      "measureLabel": "Company-reported net SOL per share at a constant SOL price",
+      "reportedBy": "DFDV"
+    },
+    {
+      "claim": "DFDV's estimated gross treasury value was $156,074,069.42 at the CoinGecko SOL quote.",
+      "figureIds": [
+        "f15"
+      ],
+      "measure": "gross_treasury_usd",
+      "period": {
+        "kind": "current"
+      },
+      "id": "insight-3",
+      "checks": [
+        {
+          "check": "source_recomputation",
+          "outcome": "pass",
+          "summary": "The cited inputs and calculations matched their evidence.",
+          "figureIds": [
+            "f15",
+            "f6",
+            "f7"
+          ],
+          "evidence": {
+            "mismatches": []
+          }
+        },
+        {
+          "check": "measure_distinction",
+          "outcome": "pass",
+          "summary": "The insight identifies its measure as Estimated gross treasury value in USD.",
+          "figureIds": [
+            "f15"
+          ],
+          "evidence": {
+            "measures": []
+          }
+        },
+        {
+          "check": "staleness",
+          "outcome": "pass",
+          "summary": "All input measurement times meet their staleness limits.",
+          "figureIds": [
+            "f6",
+            "f7"
+          ],
+          "evidence": {
+            "inputs": [
+              {
+                "figureId": "f6",
+                "measuredAt": "2026-12-04",
+                "publishedAt": "2026-12-07",
+                "limitMinutes": 172800,
+                "matches": true
+              },
+              {
+                "figureId": "f7",
+                "measuredAt": "2026-12-10T19:33:49.000Z",
+                "publishedAt": "2026-12-10T19:34:04.473Z",
+                "limitMinutes": 60,
+                "matches": true
+              }
+            ]
+          }
+        },
+        {
+          "check": "cross_source",
+          "outcome": "pass",
+          "figureIds": [
+            "f6",
+            "f24",
+            "f25"
+          ],
+          "summary": "The CoinGecko comparisons were within the tolerance.",
+          "evidence": {
+            "tolerance": 0.02,
+            "comparisons": [
+              {
+                "filingFigureId": "f6",
+                "otherFigureId": "f24",
+                "differenceFigureId": "f25",
+                "filingDate": "2026-12-04",
+                "otherDate": "2026-11-02",
+                "outcome": "pass"
+              }
+            ],
+            "unavailableTools": []
+          }
+        }
+      ],
+      "sourceIds": [
+        "edgar-1731723431fc957db2895440",
+        "cg-sol-quote",
+        "cg-treasury-defi-dev"
+      ],
+      "measureLabel": "Estimated gross treasury value in USD"
+    },
+    {
+      "claim": "The top validator accounted for 100% of stake across the dfdvSOL pool.",
+      "figureIds": [
+        "f10",
+        "f11",
+        "f12"
+      ],
+      "measure": "pool_validator_concentration",
+      "period": {
+        "kind": "current"
+      },
+      "id": "insight-4",
+      "checks": [
+        {
+          "check": "source_recomputation",
+          "outcome": "pass",
+          "summary": "The cited inputs and calculations matched their evidence.",
+          "figureIds": [
+            "f10",
+            "f11",
+            "f12"
+          ],
+          "evidence": {
+            "mismatches": []
+          }
+        },
+        {
+          "check": "measure_distinction",
+          "outcome": "pass",
+          "summary": "The insight identifies its measure as Pool-wide validator concentration.",
+          "figureIds": [
+            "f10",
+            "f11",
+            "f12"
+          ],
+          "evidence": {
+            "measures": []
+          }
+        },
+        {
+          "check": "staleness",
+          "outcome": "pass",
+          "summary": "All input measurement times meet their staleness limits.",
+          "figureIds": [
+            "f10",
+            "f11",
+            "f12"
+          ],
+          "evidence": {
+            "inputs": [
+              {
+                "figureId": "f10",
+                "measuredAt": "2026-12-10T19:34:04.473Z",
+                "publishedAt": "2026-12-10T19:34:04.473Z",
+                "limitMinutes": 60,
+                "matches": true
+              },
+              {
+                "figureId": "f11",
+                "measuredAt": "2026-12-10T19:34:04.473Z",
+                "publishedAt": "2026-12-10T19:34:04.473Z",
+                "limitMinutes": 60,
+                "matches": true
+              },
+              {
+                "figureId": "f12",
+                "measuredAt": "2026-12-10T19:34:04.473Z",
+                "publishedAt": "2026-12-10T19:34:04.473Z",
+                "limitMinutes": 60,
+                "matches": true
+              }
+            ]
+          }
+        },
+        {
+          "check": "pool_identity",
+          "outcome": "pass",
+          "summary": "The stake pool account has the expected mint.",
+          "figureIds": [
+            "f10",
+            "f11",
+            "f12"
+          ],
+          "evidence": {
+            "accounts": [
+              {
+                "poolAddress": "pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
+                "mint": "sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx",
+                "epoch": 1110,
+                "readAt": "2026-12-10T19:34:04.473Z",
+                "expectedMint": "sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx"
+              }
+            ]
+          }
+        }
+      ],
+      "sourceIds": [
+        "pool-pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP"
+      ],
+      "measureLabel": "Pool-wide validator concentration"
+    }
+  ],
+  "droppedInsights": [],
+  "figures": {
+    "f1": {
+      "kind": "input",
+      "label": "August SOL and equivalents",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "value": "2311523",
+      "measuredAt": "2026-08-12",
+      "publishedAt": "2026-11-12",
+      "sourceKind": "filing",
+      "source": {
+        "sourceId": "edgar-8f0ca3676252c906948c1095",
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm",
+        "passage": "August 12, 2026 (Q2’26 Update) 2,311,523 +13%"
+      },
+      "exact": true,
+      "id": "f1",
+      "tool": "sec_filing",
+      "callId": "call-4",
+      "display": "2,311,523 SOL",
+      "verification": {
+        "status": "unverified"
       }
     },
-    "stakePool": {
-      "status": "ok",
-      "fetchedAt": "2026-12-10T17:47:02.984Z",
-      "data": {
-        "scope": "pool_wide",
-        "poolAddress": "pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
-        "poolMint": "sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx",
-        "validatorListAddress": "6rVhWZ2JnWd8L7Ar7mJTSBAvDSixpuNSiLYrMMnyDm3d",
-        "programId": "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY",
-        "lastUpdateEpoch": 1110,
-        "totalPoolSol": 2180015.702522039,
-        "poolTokenSupply": 1961347.56865534,
-        "solPerPoolToken": 1.1114887220201433,
-        "validatorStakeSol": 2179973.865824235,
-        "reserveSol": 41.837542404,
-        "validatorCount": 1,
-        "activeValidatorCount": 1,
-        "concentration": {
-          "topValidatorShare": 1,
-          "top5Share": 1,
-          "hhi": 1
+    "f2": {
+      "kind": "input",
+      "label": "September SOL and equivalents",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "value": "2549137",
+      "measuredAt": "2026-09-30",
+      "publishedAt": "2026-11-12",
+      "sourceKind": "filing",
+      "source": {
+        "sourceId": "edgar-e4f7898e56f1111eabd4cf13",
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm",
+        "passage": "Total SOL and SOL equivalents increased to 2,549,137 at September 30, up approximately 10% from the August 12 earnings update.",
+        "datePassage": "increasing over 300% from August 12 through September 30, 2026."
+      },
+      "exact": true,
+      "id": "f2",
+      "tool": "sec_filing",
+      "callId": "call-5",
+      "display": "2,549,137 SOL",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f3": {
+      "kind": "input",
+      "label": "August adjusted common shares",
+      "measure": "adjusted_common_shares",
+      "unit": "shares",
+      "value": "32800000",
+      "measuredAt": "2026-08-12",
+      "publishedAt": "2026-11-12",
+      "sourceKind": "filing",
+      "source": {
+        "sourceId": "edgar-8f0ca3676252c906948c1095",
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm",
+        "passage": "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively.",
+        "datePassage": "August 12, 2026 (Q2’26 Update) 2,311,523 +13%"
+      },
+      "exact": true,
+      "id": "f3",
+      "tool": "sec_filing",
+      "callId": "call-6",
+      "display": "32,800,000",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f4": {
+      "kind": "input",
+      "label": "September adjusted common shares",
+      "measure": "adjusted_common_shares",
+      "unit": "shares",
+      "value": "40300000",
+      "measuredAt": "2026-09-30",
+      "publishedAt": "2026-11-12",
+      "sourceKind": "filing",
+      "source": {
+        "sourceId": "edgar-8f0ca3676252c906948c1095",
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm",
+        "passage": "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively."
+      },
+      "exact": true,
+      "id": "f4",
+      "tool": "sec_filing",
+      "callId": "call-7",
+      "display": "40,300,000",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f13": {
+      "label": "August gross SOL per adjusted share",
+      "measure": "gross_sol_per_adjusted_share",
+      "unit": "SOL_per_share",
+      "value": "0.070473262195121951219512195122",
+      "exact": false,
+      "id": "f13",
+      "tool": "calculation",
+      "callId": "call-12",
+      "display": "0.0705",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "sol / shares",
+      "inputs": [
+        {
+          "name": "sol",
+          "figureId": "f1"
         },
-        "topValidators": [
-          {
-            "voteAccount": "2iWXwF2Q5W6o7yntV2mkbxncB4rYHnX61y3NU8a8EFMJ",
-            "stakeSol": 2179973.865824235,
-            "share": 1,
-            "explorerUrl": "https://solana.fm/address/2iWXwF2Q5W6o7yntV2mkbxncB4rYHnX61y3NU8a8EFMJ"
-          }
-        ],
-        "links": {
-          "pool": "https://solana.fm/address/pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
-          "mint": "https://solana.fm/address/sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx",
-          "sanctum": "https://app.sanctum.so/explore/dfdvSOL"
+        {
+          "name": "shares",
+          "figureId": "f3"
         }
+      ]
+    },
+    "f14": {
+      "label": "September gross SOL per adjusted share",
+      "measure": "gross_sol_per_adjusted_share",
+      "unit": "SOL_per_share",
+      "value": "0.0632540198511166253101736972705",
+      "exact": false,
+      "id": "f14",
+      "tool": "calculation",
+      "callId": "call-13",
+      "display": "0.0633",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "sol / shares",
+      "inputs": [
+        {
+          "name": "sol",
+          "figureId": "f2"
+        },
+        {
+          "name": "shares",
+          "figureId": "f4"
+        }
+      ]
+    },
+    "f16": {
+      "label": "Gross SOL per adjusted share change",
+      "measure": "relative_difference",
+      "unit": "fraction",
+      "value": "-0.102439451774165643096046515448",
+      "exact": false,
+      "id": "f16",
+      "tool": "calculation",
+      "callId": "call-15",
+      "display": "-10.24%",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "(end - start) / start",
+      "inputs": [
+        {
+          "name": "start",
+          "figureId": "f13"
+        },
+        {
+          "name": "end",
+          "figureId": "f14"
+        }
+      ]
+    },
+    "f17": {
+      "kind": "input",
+      "label": "CoinGecko reported SOL balance",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "measuredAt": "2026-08-12",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_treasury",
+      "value": "2311523",
+      "source": {
+        "recordDate": "2026-08-12",
+        "sourceId": "cg-treasury-defi-dev",
+        "url": "https://www.coingecko.com/en/treasuries/companies"
+      },
+      "attribution": {
+        "text": "Data powered by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f17",
+      "tool": "coingecko_treasury",
+      "callId": "call-16",
+      "display": "2,311,523 SOL",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f18": {
+      "label": "CoinGecko relative difference from the filing",
+      "measure": "relative_difference",
+      "unit": "fraction",
+      "value": "0",
+      "exact": true,
+      "id": "f18",
+      "tool": "calculation",
+      "callId": "call-17",
+      "display": "0%",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "(coingecko - filing) / filing",
+      "inputs": [
+        {
+          "name": "coingecko",
+          "figureId": "f17"
+        },
+        {
+          "name": "filing",
+          "figureId": "f1"
+        }
+      ]
+    },
+    "f19": {
+      "kind": "input",
+      "label": "CoinGecko reported SOL balance",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "measuredAt": "2026-09-28",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_treasury",
+      "value": "2538010",
+      "source": {
+        "recordDate": "2026-09-28",
+        "sourceId": "cg-treasury-defi-dev",
+        "url": "https://www.coingecko.com/en/treasuries/companies"
+      },
+      "attribution": {
+        "text": "Data powered by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f19",
+      "tool": "coingecko_treasury",
+      "callId": "call-18",
+      "display": "2,538,010 SOL",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f20": {
+      "label": "CoinGecko relative difference from the filing",
+      "measure": "relative_difference",
+      "unit": "fraction",
+      "value": "-0.00436500666696219151814908339567",
+      "exact": false,
+      "id": "f20",
+      "tool": "calculation",
+      "callId": "call-19",
+      "display": "-0.44%",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "(coingecko - filing) / filing",
+      "inputs": [
+        {
+          "name": "coingecko",
+          "figureId": "f19"
+        },
+        {
+          "name": "filing",
+          "figureId": "f2"
+        }
+      ]
+    },
+    "f23": {
+      "label": "CoinGecko-implied common shares",
+      "measure": "implied_share_count",
+      "unit": "shares",
+      "value": "32619998.9999999964764428026819",
+      "exact": false,
+      "id": "f23",
+      "tool": "calculation",
+      "callId": "call-21",
+      "display": "32,619,999",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "holdings / per_share",
+      "inputs": [
+        {
+          "name": "holdings",
+          "figureId": "f21"
+        },
+        {
+          "name": "per_share",
+          "figureId": "f22"
+        }
+      ]
+    },
+    "f21": {
+      "kind": "input",
+      "label": "CoinGecko reported SOL",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "measuredAt": "2026-11-02",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_treasury",
+      "value": "2600948",
+      "source": {
+        "recordDate": "2026-11-02",
+        "sourceId": "cg-treasury-defi-dev",
+        "url": "https://www.coingecko.com/en/treasuries/companies"
+      },
+      "attribution": {
+        "text": "Data powered by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f21",
+      "tool": "coingecko_treasury",
+      "callId": "call-20",
+      "display": "2,600,948 SOL",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f22": {
+      "kind": "input",
+      "label": "CoinGecko reported SOL per share",
+      "measure": "coingecko_sol_per_share",
+      "unit": "SOL_per_share",
+      "measuredAt": "2026-11-02",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_treasury",
+      "value": "0.07973476639284999",
+      "source": {
+        "recordDate": "2026-11-02",
+        "sourceId": "cg-treasury-defi-dev",
+        "url": "https://www.coingecko.com/en/treasuries/companies"
+      },
+      "attribution": {
+        "text": "Data powered by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f22",
+      "tool": "coingecko_treasury",
+      "callId": "call-20",
+      "display": "0.0797",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f5": {
+      "kind": "input",
+      "label": "DFDV's reported net SPS change at a constant SOL price",
+      "measure": "net_sol_per_share_constant_price",
+      "unit": "percent",
+      "value": "22.8",
+      "measuredAt": "2026-09-30",
+      "publishedAt": "2026-11-12",
+      "sourceKind": "filing",
+      "source": {
+        "sourceId": "edgar-8f0ca3676252c906948c1095",
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm",
+        "passage": "The constant-price comparison uses SOL at $117.99 on both dates and deducts both the April 2030 and July 2030 convertible notes at outstanding principal. This produces approximately 22.8% SPS growth.",
+        "datePassage": "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively."
+      },
+      "reportedBy": "DFDV",
+      "exact": true,
+      "id": "f5",
+      "tool": "sec_filing",
+      "callId": "call-8",
+      "display": "22.8%",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f15": {
+      "label": "Estimated gross treasury USD",
+      "measure": "gross_treasury_usd",
+      "unit": "USD",
+      "value": "156074069.42",
+      "exact": true,
+      "id": "f15",
+      "tool": "calculation",
+      "callId": "call-14",
+      "display": "$156,074,069.42",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "sol * quote",
+      "inputs": [
+        {
+          "name": "sol",
+          "figureId": "f6"
+        },
+        {
+          "name": "quote",
+          "figureId": "f7"
+        }
+      ]
+    },
+    "f6": {
+      "kind": "input",
+      "label": "Latest disclosed SOL and equivalents",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "value": "2633717",
+      "measuredAt": "2026-12-04",
+      "publishedAt": "2026-12-07",
+      "sourceKind": "filing",
+      "source": {
+        "sourceId": "edgar-1731723431fc957db2895440",
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000199/dfdv-20261207.htm",
+        "passage": "November 27, 2026 December 4, 2026 % Change SOL and SOL equivalents 2,628,799 2,633,717 NM"
+      },
+      "exact": true,
+      "id": "f6",
+      "tool": "sec_filing",
+      "callId": "call-9",
+      "display": "2,633,717 SOL",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f7": {
+      "kind": "input",
+      "label": "CoinGecko SOL/USD quote",
+      "measure": "sol_usd_price",
+      "unit": "USD_per_SOL",
+      "measuredAt": "2026-12-10T19:33:49.000Z",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_price",
+      "value": "59.26",
+      "source": {
+        "sourceId": "cg-sol-quote",
+        "url": "https://www.coingecko.com/en/coins/solana"
+      },
+      "attribution": {
+        "text": "Data powered by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f7",
+      "tool": "coingecko_price",
+      "callId": "call-10",
+      "display": "$59.26",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f24": {
+      "kind": "input",
+      "label": "CoinGecko reported SOL balance",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "measuredAt": "2026-11-02",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_treasury",
+      "value": "2600948",
+      "source": {
+        "recordDate": "2026-11-02",
+        "sourceId": "cg-treasury-defi-dev",
+        "url": "https://www.coingecko.com/en/treasuries/companies"
+      },
+      "attribution": {
+        "text": "Data powered by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f24",
+      "tool": "coingecko_treasury",
+      "callId": "call-22",
+      "display": "2,600,948 SOL",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f25": {
+      "label": "CoinGecko relative difference from the filing",
+      "measure": "relative_difference",
+      "unit": "fraction",
+      "value": "-0.012442111282267608858506817551",
+      "exact": false,
+      "id": "f25",
+      "tool": "calculation",
+      "callId": "call-23",
+      "display": "-1.24%",
+      "verification": {
+        "status": "unverified"
+      },
+      "kind": "derived",
+      "formula": "(coingecko - filing) / filing",
+      "inputs": [
+        {
+          "name": "coingecko",
+          "figureId": "f24"
+        },
+        {
+          "name": "filing",
+          "figureId": "f6"
+        }
+      ]
+    },
+    "f10": {
+      "kind": "input",
+      "label": "Top validator share",
+      "measure": "pool_validator_concentration",
+      "unit": "fraction",
+      "measuredAt": "2026-12-10T19:34:04.473Z",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "onchain",
+      "value": "1",
+      "source": {
+        "sourceId": "pool-pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
+        "url": "https://solana.fm/address/pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP"
+      },
+      "scope": "pool_wide",
+      "exact": true,
+      "id": "f10",
+      "tool": "solana_stake_pool",
+      "callId": "call-11",
+      "display": "100%",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f11": {
+      "kind": "input",
+      "label": "Top five validators' share",
+      "measure": "pool_validator_concentration",
+      "unit": "fraction",
+      "measuredAt": "2026-12-10T19:34:04.473Z",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "onchain",
+      "value": "1",
+      "source": {
+        "sourceId": "pool-pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
+        "url": "https://solana.fm/address/pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP"
+      },
+      "scope": "pool_wide",
+      "exact": true,
+      "id": "f11",
+      "tool": "solana_stake_pool",
+      "callId": "call-11",
+      "display": "100%",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f12": {
+      "kind": "input",
+      "label": "Validator concentration (HHI)",
+      "measure": "pool_validator_concentration",
+      "unit": "fraction",
+      "measuredAt": "2026-12-10T19:34:04.473Z",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "onchain",
+      "value": "1",
+      "source": {
+        "sourceId": "pool-pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
+        "url": "https://solana.fm/address/pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP"
+      },
+      "scope": "pool_wide",
+      "exact": true,
+      "id": "f12",
+      "tool": "solana_stake_pool",
+      "callId": "call-11",
+      "display": "100%",
+      "verification": {
+        "status": "unverified"
       }
     }
   },
   "sources": [
     {
-      "id": "dfdv-q3-results",
-      "title": "DFDV Q3 2026 results",
-      "publisher": "DeFi Development Corp. via SEC EDGAR",
-      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm"
+      "id": "edgar-8f0ca3676252c906948c1095",
+      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm",
+      "title": "dfdvq32026shareholderlet",
+      "publisher": "SEC EDGAR"
     },
     {
-      "id": "dfdv-q3-letter",
-      "title": "DFDV Q3 2026 shareholder letter and methodology",
-      "publisher": "DeFi Development Corp. via SEC EDGAR",
-      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm"
+      "id": "edgar-e4f7898e56f1111eabd4cf13",
+      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm",
+      "title": "Document",
+      "publisher": "SEC EDGAR"
     },
     {
-      "id": "dfdv-treasury-update",
-      "title": "DFDV December 7, 2026 SOL treasury update",
-      "publisher": "DeFi Development Corp. via SEC EDGAR",
-      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000199/dfdv-20261207.htm"
+      "id": "edgar-1731723431fc957db2895440",
+      "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000199/dfdv-20261207.htm",
+      "title": "dfdv-20261207",
+      "publisher": "SEC EDGAR"
     },
     {
-      "id": "coingecko-sol-price",
-      "title": "Solana price",
-      "publisher": "CoinGecko",
-      "url": "https://www.coingecko.com/en/coins/solana"
+      "id": "cg-sol-quote",
+      "url": "https://www.coingecko.com/en/coins/solana",
+      "title": "CoinGecko SOL price",
+      "publisher": "CoinGecko"
     },
     {
-      "id": "sanctum-dfdvsol",
-      "title": "DeFi Dev Corp joins the Sanctosphere",
-      "publisher": "Sanctum",
-      "url": "https://sanctum.so/blog/partnership-dfdv"
+      "id": "pool-pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
+      "title": "Solana stake pool account",
+      "publisher": "Solana",
+      "url": "https://solana.fm/address/pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP"
+    },
+    {
+      "id": "cg-treasury-defi-dev",
+      "url": "https://www.coingecko.com/en/treasuries/companies",
+      "title": "CoinGecko SOL treasury",
+      "publisher": "CoinGecko"
     }
-  ]
+  ],
+  "unavailableTools": [],
+  "toolCalls": [
+    {
+      "id": "call-1",
+      "function": "sec_fetch_document",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": []
+    },
+    {
+      "id": "call-2",
+      "function": "sec_fetch_document",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": []
+    },
+    {
+      "id": "call-3",
+      "function": "sec_fetch_document",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000199/dfdv-20261207.htm"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": []
+    },
+    {
+      "id": "call-4",
+      "function": "sec_extract_figure",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "documentId": "edgar-8f0ca3676252c906948c1095",
+        "label": "August SOL and equivalents",
+        "measure": "sol_holdings",
+        "unit": "SOL",
+        "value": "2311523",
+        "asOf": "2026-08-12",
+        "passage": "August 12, 2026 (Q2’26 Update) 2,311,523 +13%"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f1"
+      ]
+    },
+    {
+      "id": "call-5",
+      "function": "sec_extract_figure",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "documentId": "edgar-e4f7898e56f1111eabd4cf13",
+        "label": "September SOL and equivalents",
+        "measure": "sol_holdings",
+        "unit": "SOL",
+        "value": "2549137",
+        "asOf": "2026-09-30",
+        "passage": "Total SOL and SOL equivalents increased to 2,549,137 at September 30, up approximately 10% from the August 12 earnings update.",
+        "datePassage": "increasing over 300% from August 12 through September 30, 2026."
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f2"
+      ]
+    },
+    {
+      "id": "call-6",
+      "function": "sec_extract_figure",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "documentId": "edgar-8f0ca3676252c906948c1095",
+        "label": "August adjusted common shares",
+        "measure": "adjusted_common_shares",
+        "unit": "shares",
+        "value": "32800000",
+        "asOf": "2026-08-12",
+        "passage": "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively.",
+        "datePassage": "August 12, 2026 (Q2’26 Update) 2,311,523 +13%"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f3"
+      ]
+    },
+    {
+      "id": "call-7",
+      "function": "sec_extract_figure",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "documentId": "edgar-8f0ca3676252c906948c1095",
+        "label": "September adjusted common shares",
+        "measure": "adjusted_common_shares",
+        "unit": "shares",
+        "value": "40300000",
+        "asOf": "2026-09-30",
+        "passage": "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively."
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f4"
+      ]
+    },
+    {
+      "id": "call-8",
+      "function": "sec_extract_figure",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "documentId": "edgar-8f0ca3676252c906948c1095",
+        "label": "DFDV's reported net SPS change at a constant SOL price",
+        "measure": "net_sol_per_share_constant_price",
+        "unit": "percent",
+        "value": "22.8",
+        "asOf": "2026-09-30",
+        "passage": "The constant-price comparison uses SOL at $117.99 on both dates and deducts both the April 2030 and July 2030 convertible notes at outstanding principal. This produces approximately 22.8% SPS growth.",
+        "datePassage": "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively."
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f5"
+      ]
+    },
+    {
+      "id": "call-9",
+      "function": "sec_extract_figure",
+      "tool": "sec_filing",
+      "initiator": "agent",
+      "arguments": {
+        "documentId": "edgar-1731723431fc957db2895440",
+        "label": "Latest disclosed SOL and equivalents",
+        "measure": "sol_holdings",
+        "unit": "SOL",
+        "value": "2633717",
+        "asOf": "2026-12-04",
+        "passage": "November 27, 2026 December 4, 2026 % Change SOL and SOL equivalents 2,628,799 2,633,717 NM"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f6"
+      ]
+    },
+    {
+      "id": "call-10",
+      "function": "coingecko_sol_price",
+      "tool": "coingecko_price",
+      "initiator": "agent",
+      "arguments": {},
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f7"
+      ]
+    },
+    {
+      "id": "call-11",
+      "function": "solana_stake_pool",
+      "tool": "solana_stake_pool",
+      "initiator": "agent",
+      "arguments": {
+        "poolAddress": "pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f8",
+        "f9",
+        "f10",
+        "f11",
+        "f12"
+      ]
+    },
+    {
+      "id": "call-12",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "agent",
+      "arguments": {
+        "label": "August gross SOL per adjusted share",
+        "measure": "gross_sol_per_adjusted_share",
+        "unit": "SOL_per_share",
+        "expression": "sol / shares",
+        "inputs": {
+          "sol": "f1",
+          "shares": "f3"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f13"
+      ]
+    },
+    {
+      "id": "call-13",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "agent",
+      "arguments": {
+        "label": "September gross SOL per adjusted share",
+        "measure": "gross_sol_per_adjusted_share",
+        "unit": "SOL_per_share",
+        "expression": "sol / shares",
+        "inputs": {
+          "sol": "f2",
+          "shares": "f4"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f14"
+      ]
+    },
+    {
+      "id": "call-14",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "agent",
+      "arguments": {
+        "label": "Estimated gross treasury USD",
+        "measure": "gross_treasury_usd",
+        "unit": "USD",
+        "expression": "sol * quote",
+        "inputs": {
+          "sol": "f6",
+          "quote": "f7"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f15"
+      ]
+    },
+    {
+      "id": "call-15",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "agent",
+      "arguments": {
+        "label": "Gross SOL per adjusted share change",
+        "measure": "relative_difference",
+        "unit": "fraction",
+        "expression": "(end - start) / start",
+        "inputs": {
+          "start": "f13",
+          "end": "f14"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f16"
+      ]
+    },
+    {
+      "id": "call-16",
+      "function": "coingecko_holdings_history",
+      "tool": "coingecko_treasury",
+      "initiator": "runtime",
+      "arguments": {
+        "entityId": "defi-dev",
+        "asOf": "2026-08-12"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f17"
+      ]
+    },
+    {
+      "id": "call-17",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "runtime",
+      "arguments": {
+        "label": "CoinGecko relative difference from the filing",
+        "measure": "relative_difference",
+        "unit": "fraction",
+        "expression": "(coingecko - filing) / filing",
+        "inputs": {
+          "coingecko": "f17",
+          "filing": "f1"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f18"
+      ]
+    },
+    {
+      "id": "call-18",
+      "function": "coingecko_holdings_history",
+      "tool": "coingecko_treasury",
+      "initiator": "runtime",
+      "arguments": {
+        "entityId": "defi-dev",
+        "asOf": "2026-09-30"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f19"
+      ]
+    },
+    {
+      "id": "call-19",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "runtime",
+      "arguments": {
+        "label": "CoinGecko relative difference from the filing",
+        "measure": "relative_difference",
+        "unit": "fraction",
+        "expression": "(coingecko - filing) / filing",
+        "inputs": {
+          "coingecko": "f19",
+          "filing": "f2"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f20"
+      ]
+    },
+    {
+      "id": "call-20",
+      "function": "coingecko_treasury",
+      "tool": "coingecko_treasury",
+      "initiator": "runtime",
+      "arguments": {
+        "entityId": "defi-dev"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f21",
+        "f22"
+      ]
+    },
+    {
+      "id": "call-21",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "runtime",
+      "arguments": {
+        "label": "CoinGecko-implied common shares",
+        "measure": "implied_share_count",
+        "unit": "shares",
+        "expression": "holdings / per_share",
+        "inputs": {
+          "holdings": "f21",
+          "per_share": "f22"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f23"
+      ]
+    },
+    {
+      "id": "call-22",
+      "function": "coingecko_holdings_history",
+      "tool": "coingecko_treasury",
+      "initiator": "runtime",
+      "arguments": {
+        "entityId": "defi-dev",
+        "asOf": "2026-12-04"
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f24"
+      ]
+    },
+    {
+      "id": "call-23",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "runtime",
+      "arguments": {
+        "label": "CoinGecko relative difference from the filing",
+        "measure": "relative_difference",
+        "unit": "fraction",
+        "expression": "(coingecko - filing) / filing",
+        "inputs": {
+          "coingecko": "f24",
+          "filing": "f6"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
+        "f25"
+      ]
+    }
+  ],
+  "criteria": {
+    "crossSourceTolerance": 0.02,
+    "stalePriceMinutes": 60,
+    "staleOnchainMinutes": 60,
+    "staleTreasuryDays": 30,
+    "staleFilingDays": 120
+  }
 }

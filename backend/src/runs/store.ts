@@ -3,9 +3,9 @@ import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/pro
 import { join } from "node:path";
 import type {
   CompanyRef, CompanyReportResponse, InsightReport, RunError, UnavailableTool,
-} from "../report/contract.ts";
+} from "../report/types.ts";
 import { isReport, isInstant, isRunError, isUnavailable } from "../report/validate.ts";
-import { isRecord } from "../sources/live.ts";
+import { isRecord } from "../tools/live.ts";
 import { entityIdPattern } from "../tools/coingecko.ts";
 import { verifyManually } from "../verify/manual-verifications.ts";
 

@@ -3,7 +3,7 @@ import type { AgentModel } from "../agent/model.ts";
 import type { CompanyDirectory } from "../companies/directory.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type { Config } from "../config.ts";
-import type { CompanyReportResponse, RunError, Trigger } from "../report/contract.ts";
+import type { CompanyReportResponse, RunError, Trigger } from "../report/types.ts";
 import type { Services } from "../tools/services.ts";
 import type { ReportStore } from "./store.ts";
 

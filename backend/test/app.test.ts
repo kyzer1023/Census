@@ -9,8 +9,16 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { createHandler } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { buildReport } from "../src/report/build.ts";
-import { createLiveSources } from "../src/sources/index.ts";
+import { readFile } from "node:fs/promises";
+import { ScriptedModel } from "../src/agent/model.ts";
+import type { AgentModel } from "../src/agent/model.ts";
+import { createDirectory } from "../src/companies/directory.ts";
+import type { CompanyListItem, CompanyReportResponse, Figure, Insight } from "../src/report/types.ts";
+import { isReport } from "../src/report/validate.ts";
+import { createStore } from "../src/runs/store.ts";
+import { createRunner } from "../src/runs/runner.ts";
+import { replayRecordings } from "../scripts/recordings.ts";
+import { createServices } from "../src/tools/services.ts";
 
 async function listen(t: TestContext, handler: RequestListener) {
   const server = createServer(handler);
@@ -36,70 +44,23 @@ function rawStatus(port: number, path: string) {
   });
 }
 
-test("health and preflight skip upstream calls and the report survives both providers failing", async (t) => {
-  const secret = "example-private-coingecko-key";
-  const calls: string[] = [];
-  const sources = createLiveSources(parseConfig({ COINGECKO_API_KEY: secret }), {
-    fetch: async (url) => {
-      calls.push(String(url));
-      if (String(url).includes("coingecko.com")) return new Response(secret, { status: 429 });
-      throw new Error(secret);
-    },
-  });
-  const { url } = await listen(t, createHandler({ sources }));
-
-  const health = await fetch(url + "/health");
-  assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { status: "ok" });
-  assert.equal((await fetch(url + "/health", { method: "HEAD" })).status, 200);
-  assert.equal(calls.length, 0);
-
-  const reportUrl = url + "/api/reports/dfdv";
-  const options = await fetch(reportUrl, { method: "OPTIONS" });
-  assert.equal(options.status, 204);
-  assert.equal(options.headers.get("access-control-allow-origin"), "*");
-  assert.equal(options.headers.get("access-control-allow-methods"), "GET, HEAD, OPTIONS");
-  assert.equal(calls.length, 0);
-
-  const response = await fetch(reportUrl);
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("access-control-allow-origin"), "*");
-  assert.equal(calls.length, 2);
-  const body = await response.text();
-  assert.ok(!body.includes(secret));
-  const { historical, live } = JSON.parse(body);
-  assert.deepEqual(historical, (await buildReport(sources)).historical);
-  assert.equal(live.solPrice.status, "unavailable");
-  assert.equal(live.solPrice.error.code, "rate_limited");
-  assert.equal(live.stakePool.status, "unavailable");
-  assert.equal(live.stakePool.error.code, "network_error");
-
-  const head = await fetch(reportUrl, { method: "HEAD" });
-  assert.equal(head.status, 200);
-  assert.equal(head.headers.get("content-type"), "application/json; charset=utf-8");
-  assert.equal(await head.text(), "");
-  assert.equal(calls.length, 2);
-
-  const unknown = await fetch(url + "/api/other");
-  assert.equal(unknown.status, 404);
-  assert.equal(unknown.headers.get("access-control-allow-origin"), "*");
-  assert.deepEqual(await unknown.json(), { error: "Not found" });
-  const post = await fetch(reportUrl, { method: "POST" });
-  assert.equal(post.status, 405);
-  assert.equal(post.headers.get("allow"), "GET, HEAD, OPTIONS");
-  assert.deepEqual(await post.json(), { error: "Method not allowed" });
-});
-
-test("unexpected report errors produce generic JSON with CORS", async (t) => {
-  const failingSource = async () => { throw new Error("unexpected private detail"); };
-  const { url } = await listen(t, createHandler({
-    sources: { solPrice: failingSource, stakePool: failingSource },
-  }));
-  const response = await fetch(url + "/api/reports/dfdv");
-  assert.equal(response.status, 500);
-  assert.equal(response.headers.get("access-control-allow-origin"), "*");
-  assert.deepEqual(await response.json(), { error: "Internal server error" });
-});
+async function readFixture() {
+  const data: unknown = JSON.parse(await readFile(new URL("../fixtures/dfdv-report.json", import.meta.url), "utf8"));
+  assert.ok(isReport(data));
+  return data;
+}
+const fixture = await readFixture();
+const body = async <T>(response: Response) => await response.json() as T;
+type DirectoryJson = { agentConfigured: boolean; companies: CompanyListItem[] };
+type FeedJson = { items: { company: { id: string }; insight: Insight; figures: Record<string, Figure> }[] };
+const config = parseConfig({});
+async function dependencies(fetch: typeof globalThis.fetch, model?: AgentModel) {
+  const services = createServices(config, { fetch, now: () => Date.parse(fixture.generatedAt) });
+  const directory = createDirectory(config, services);
+  const store = await createStore(fixture);
+  const runner = createRunner({ config, directory, store, services, model });
+  return { store, directory, runner };
+}
 
 test("serves the export's files, route fallbacks, and 404 page within the static directory", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "census-static-"));
@@ -123,8 +84,8 @@ test("serves the export's files, route fallbacks, and 404 page within the static
     writeFile(join(privateDir, "hidden.txt"), "private"),
   ]);
   await symlink(privateDir, join(staticDir, "linked"), "junction");
-  const sources = createLiveSources(parseConfig({}));
-  const { port, url } = await listen(t, createHandler({ sources, staticDir }));
+  const deps = await dependencies(async () => new Response(null, { status: 503 }));
+  const { port, url } = await listen(t, createHandler({ ...deps, staticDir }));
 
   for (const [path, body] of [
     ["/", "<h1>Home</h1>"],
@@ -154,4 +115,109 @@ test("serves the export's files, route fallbacks, and 404 page within the static
   for (const path of ["/../private/hidden.txt", "/%2e%2e/private/hidden.txt", "/..%5cprivate/hidden.txt"]) {
     assert.equal(await rawStatus(port, path), 400);
   }
+});
+
+test("read-only routes support GET, HEAD and preflight and show the fixture without an agent", async (t) => {
+  let requests = 0;
+  const replay = replayRecordings(config.solanaRpcUrl);
+  const deps = await dependencies((input, options) => {
+    requests++;
+    return replay(input, options);
+  });
+  const { url } = await listen(t, createHandler(deps));
+  const health = await fetch(url + "/health");
+  assert.deepEqual(await health.json(), { status: "ok" });
+  const report = await body<CompanyReportResponse>(await fetch(url + "/api/reports/dfdv"));
+  assert.equal(report.usingFixture, true);
+  assert.equal(report.lastRunStatus, "never_run");
+  assert.equal(report.lastRunAt, null);
+  assert.deepEqual(report.report, fixture);
+  assert.deepEqual(await (await fetch(url + "/api/companies/dfdv/report")).json(), report);
+  assert.equal(requests, 0);
+
+  const list = await body<DirectoryJson>(await fetch(url + "/api/companies"));
+  assert.equal(list.agentConfigured, false);
+  assert.equal(list.companies[0].company.id, "dfdv");
+  assert.ok(list.companies[0].holdings);
+  assert.equal(list.companies[0].holdings.status, "reported");
+  assert.equal(list.companies[0].holdings.value, "2600948");
+  assert.equal(list.companies[0].insightCount, 4);
+  const next = list.companies[1];
+  assert.ok(next);
+  const unstarted = await body<CompanyReportResponse>(await fetch(url + "/api/companies/" + next.company.id + "/report"));
+  assert.equal(unstarted.report, null);
+  assert.equal(unstarted.lastRunStatus, "never_run");
+
+  const feed = await body<FeedJson>(await fetch(url + "/api/insights"));
+  assert.equal(feed.items[0].company.id, "dfdv");
+  assert.equal(feed.items.length, 4);
+  assert.deepEqual(Object.keys(feed.items[0].figures).sort(), feed.items[0].insight.figureIds.sort());
+
+  for (const path of ["/health", "/api/companies", "/api/companies/dfdv/report", "/api/reports/dfdv", "/api/insights"]) {
+    const head = await fetch(url + path, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), "");
+    assert.equal(head.headers.get("access-control-allow-origin"), "*");
+    const preflight = await fetch(url + path, { method: "OPTIONS" });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, HEAD, OPTIONS");
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+    assert.equal((await fetch(url + path, { method: "POST" })).status, 405);
+  }
+  for (const path of ["/api", "/api/other", "/api/reports/sample", "/api/companies/unknown/report"]) {
+    const result = await fetch(url + path);
+    assert.equal(result.status, 404);
+    assert.equal(result.headers.get("access-control-allow-origin"), "*");
+  }
+  assert.equal((await fetch(url + "/admin/runs/dfdv", { method: "POST" })).status, 404);
+});
+
+test("admin trigger requires a token, gives no CORS and locks the company until completion", async (t) => {
+  const waiting = Promise.withResolvers<void>();
+  const script = new ScriptedModel(i => i === 0 ?
+    [{ name: "coingecko_sol_price", arguments: {} }] : [{ name: "submit_report", arguments: { insights: [
+      { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+    ] } }]);
+  const model: AgentModel = { identity: script.identity, next: async (conversation) => {
+    await waiting.promise;
+    return script.next(conversation);
+  } };
+  t.after(() => waiting.resolve());
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl), model);
+  const { url } = await listen(t, createHandler({ ...deps, adminToken: "admin-private-secret" }));
+  assert.equal((await body<DirectoryJson>(await fetch(url + "/api/companies"))).agentConfigured, true);
+  const post = (id: string, token = "admin-private-secret") => fetch(url + "/admin/runs/" + id,
+    { method: "POST", headers: { authorization: "Bearer " + token, origin: "https://outside.example" } });
+  const wrongToken = await post("dfdv", "wrong");
+  assert.equal(wrongToken.status, 401);
+  assert.equal(wrongToken.headers.get("access-control-allow-origin"), null);
+  assert.equal(wrongToken.headers.get("www-authenticate"), "Bearer");
+  assert.equal((await post("unknown")).status, 404);
+  assert.equal((await fetch(url + "/admin/runs/dfdv", { method: "OPTIONS" })).status, 405);
+  assert.equal((await post("dfdv")).status, 202);
+  assert.equal((await post("dfdv")).status, 409);
+  const running = await body<CompanyReportResponse>(await fetch(url + "/api/reports/dfdv"));
+  assert.equal(running.lastRunStatus, "running");
+  assert.equal(running.usingFixture, true);
+  waiting.resolve();
+});
+
+test("configured admin endpoint returns 503 when the model key is absent", async (t) => {
+  const { url } = await listen(t, createHandler({
+    ...await dependencies(async () => new Response(null, { status: 503 })), adminToken: "private-admin",
+  }));
+  const post = await fetch(url + "/admin/runs/dfdv", { method: "POST", headers: { authorization: "Bearer private-admin" } });
+  assert.equal(post.status, 503);
+  assert.equal(post.headers.get("access-control-allow-origin"), null);
+  assert.doesNotMatch(await post.text(), /private-admin/);
+});
+
+test("unexpected API failures return generic JSON", async (t) => {
+  const deps = await dependencies(async () => new Response(null, { status: 503 }));
+  deps.directory.list = async () => { throw new Error("private upstream error text"); };
+  const { url } = await listen(t, createHandler(deps));
+  const response = await fetch(url + "/api/companies");
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.deepEqual(await response.json(), { error: "Internal server error" });
 });

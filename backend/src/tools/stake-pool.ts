@@ -1,5 +1,4 @@
 import type { Config } from "../config.ts";
-import type { LiveSource, StakePoolEvidence } from "../report/types.ts";
 import { fetchJson, isRecord, readLive, SourceError } from "./live.ts";
 import type { LiveDependencies } from "./live.ts";
 import { encodePublicKey } from "./solana-addresses.ts";
@@ -68,7 +67,7 @@ function decodeValidators(bytes: Buffer) {
 export function readStakePool(
   { solanaRpcUrl, stakePoolAddress }: Pick<Config, "solanaRpcUrl" | "stakePoolAddress">,
   deps: LiveDependencies,
-): Promise<LiveSource<StakePoolEvidence>> {
+) {
   return readLive(async (signal) => {
     const rpc = async (method: string, params: unknown[]) => {
       const payload = await fetchJson(deps.fetch, solanaRpcUrl, {
