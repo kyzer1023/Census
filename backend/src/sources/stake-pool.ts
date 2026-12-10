@@ -2,7 +2,7 @@ import type { Config } from "../config.ts";
 import type { LiveSource, StakePoolEvidence } from "../report/types.ts";
 import { fetchJson, isRecord, readLive, SourceError } from "./live.ts";
 import type { LiveDependencies } from "./live.ts";
-import { DFDVSOL_MINT, encodePublicKey } from "./solana-addresses.ts";
+import { encodePublicKey } from "./solana-addresses.ts";
 
 const stakePoolPrograms = new Set([
   "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy",
@@ -41,7 +41,7 @@ function decodePool(account: unknown) {
   const totalLamports = bytes.readBigUInt64LE(258);
   const tokenSupply = bytes.readBigUInt64LE(266);
   const lastUpdateEpoch = Number(bytes.readBigUInt64LE(274));
-  if (poolMint !== DFDVSOL_MINT || tokenSupply === 0n || !Number.isSafeInteger(lastUpdateEpoch)) {
+  if (tokenSupply === 0n || !Number.isSafeInteger(lastUpdateEpoch)) {
     throw new SourceError("invalid_response");
   }
   return { programId, validatorListAddress, reserveStakeAddress, poolMint, totalLamports, tokenSupply, lastUpdateEpoch };

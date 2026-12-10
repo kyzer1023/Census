@@ -53,6 +53,7 @@ export interface HistoricalComparison {
 
 export type LiveErrorCode =
   | "timeout"
+  | "unauthorized"
   | "rate_limited"
   | "http_error"
   | "network_error"

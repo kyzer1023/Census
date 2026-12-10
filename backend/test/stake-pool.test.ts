@@ -119,12 +119,9 @@ test("rejects invalid pool, validator list, and reserve accounts", async () => {
   wrongTag[0] = 2;
   const wrongListTag = listBytes();
   wrongListTag[0] = 1;
-  const wrongMint = poolBytes();
-  wrongMint.fill(0, 162, 194);
   const cases = [
     solanaFetch(account(poolBytes(), "11111111111111111111111111111111")),
     solanaFetch(account(wrongTag)),
-    solanaFetch(account(wrongMint)),
     solanaFetch(undefined, account(listBytes(), "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy")),
     solanaFetch(undefined, account(wrongListTag)),
     solanaFetch(undefined, undefined, { owner: program, lamports: 10_000_000_000 }),

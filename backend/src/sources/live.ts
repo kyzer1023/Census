@@ -7,6 +7,7 @@ export interface LiveDependencies {
 }
 
 const messages: Record<LiveErrorCode, string> = {
+  unauthorized: "The upstream service declined access.",
   timeout: "The upstream service did not respond in time.",
   rate_limited: "The upstream service rate limit was reached.",
   http_error: "The upstream service returned an error.",
@@ -40,7 +41,7 @@ export async function fetchJson(
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
-    throw new SourceError(response.status === 429 ? "rate_limited" : "http_error");
+    throw new SourceError(response.status === 429 ? "rate_limited" : response.status === 401 || response.status === 403 ? "unauthorized" : "http_error");
   }
   try {
     return await response.json();

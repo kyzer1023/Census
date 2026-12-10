@@ -1,0 +1,82 @@
+import type { Config } from "../config.ts";
+import { cachedReader } from "./cache.ts";
+import { fetchJson, isRecord, readLive, SourceError } from "../sources/live.ts";
+import type { LiveDependencies } from "../sources/live.ts";
+
+export const coinGeckoAttribution = { text: "Data powered by CoinGecko", url: "https://www.coingecko.com/en/api" };
+export const entityIdPattern = /^[a-z0-9][a-z0-9_-]{0,100}$/;
+export const treasuryUrl = "https://www.coingecko.com/en/treasuries/companies";
+export const solPriceUrl = "https://www.coingecko.com/en/coins/solana";
+
+function number(value: unknown, minimum = 0): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
+    throw new SourceError("invalid_response");
+  }
+  return value;
+}
+
+function timestamp(value: unknown, unit: number): string {
+  const time = number(value, 1) * unit;
+  if (!Number.isSafeInteger(time) || time > 8_640_000_000_000_000) throw new SourceError("invalid_response");
+  return new Date(time).toISOString();
+}
+
+export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGeckoApiTier">, deps: LiveDependencies) {
+  const { coinGeckoApiKey: key, coinGeckoApiTier: tier } = config;
+  const prefix = tier === "pro" && key ? "pro-" : "";
+  const headers = key ? { [prefix ? "x-cg-pro-api-key" : "x-cg-demo-api-key"]: key } : undefined;
+  const request = (path: string, signal: AbortSignal) =>
+    fetchJson(deps.fetch, "https://" + prefix + "api.coingecko.com/api/v3" + path, { headers, signal });
+
+  const price = cachedReader((_key: void) => readLive(async (signal) => {
+    const payload = await request("/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true", signal);
+    const solana = isRecord(payload) ? payload.solana : undefined;
+    if (!isRecord(solana)) throw new SourceError("invalid_response");
+    return { usd: number(solana.usd, Number.MIN_VALUE), quotedAt: timestamp(solana.last_updated_at, 1000) };
+  }, deps), deps.now, 60_000);
+
+  const treasury = cachedReader((id: string) => readLive(async (signal) => {
+    if (!entityIdPattern.test(id)) throw new SourceError("invalid_response");
+    const payload = await request("/public_treasury/" + id, signal);
+    if (!isRecord(payload) || payload.id !== id || !Array.isArray(payload.holdings)) {
+      throw new SourceError("invalid_response");
+    }
+    const sol = payload.holdings.find((item: unknown) => isRecord(item) && item.coin_id === "solana");
+    if (!isRecord(sol)) throw new SourceError("invalid_response");
+    return { holdings: number(sol.amount), solPerShare: sol.amount_per_share == null ? null : number(sol.amount_per_share) };
+  }, deps), deps.now, 300_000);
+
+  const history = cachedReader((id: string) => readLive(async (signal) => {
+    if (!entityIdPattern.test(id)) throw new SourceError("invalid_response");
+    const payload = await request("/public_treasury/" + id + "/transaction_history", signal);
+    if (!isRecord(payload) || !Array.isArray(payload.transactions)) throw new SourceError("invalid_response");
+    return payload.transactions.flatMap((row: unknown) =>
+      isRecord(row) && row.coin_id === "solana"
+        ? [{ date: timestamp(row.date, 1).slice(0, 10), holdings: number(row.holding_balance) }]
+        : [],
+    ).sort((a, b) => b.date.localeCompare(a.date));
+  }, deps), deps.now, 300_000);
+
+  const entities = cachedReader((_key: void) => readLive(async (signal) => {
+    const payload = await request("/entities/list", signal);
+    if (!Array.isArray(payload)) throw new SourceError("invalid_response");
+    return payload.flatMap((row: unknown) => {
+      if (!isRecord(row) || typeof row.id !== "string" || !entityIdPattern.test(row.id) ||
+        typeof row.symbol !== "string" || !row.symbol || row.symbol.length > 40) return [];
+      return [{ id: row.id, symbol: row.symbol }];
+    });
+  }, deps), deps.now, 300_000);
+
+  const companies = cachedReader((_key: void) => readLive(async (signal) => {
+    const payload = await request("/companies/public_treasury/solana", signal);
+    if (!isRecord(payload) || !Array.isArray(payload.companies)) throw new SourceError("invalid_response");
+    return payload.companies.flatMap((row: unknown) => {
+      if (!isRecord(row) || typeof row.symbol !== "string" || !row.symbol ||
+        row.symbol.length > 40 || typeof row.total_holdings !== "number" || !Number.isFinite(row.total_holdings) ||
+        row.total_holdings < 0 || typeof row.name !== "string" || !row.name.trim() || row.name.length > 200) return [];
+      return [{ name: row.name, symbol: row.symbol, holdings: row.total_holdings }];
+    });
+  }, deps), deps.now, 300_000);
+
+  return { price, treasury, history, entities, companies };
+}
