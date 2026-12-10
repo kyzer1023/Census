@@ -1,0 +1,58 @@
+import { runAgent, runMessages } from "../agent/runtime.ts";
+import type { AgentModel } from "../agent/model.ts";
+import type { CompanyDirectory } from "../companies/directory.ts";
+import type { CompanyProfile } from "../companies/profiles.ts";
+import type { Config } from "../config.ts";
+import type { CompanyReportResponse, RunError, Trigger } from "../report/contract.ts";
+import type { Services } from "../tools/services.ts";
+import type { ReportStore } from "./store.ts";
+
+type StartResult =
+  | { status: "accepted"; finished: Promise<CompanyReportResponse> }
+  | { status: "unconfigured" | "not_found" | "busy" };
+
+export function createRunner(options: {
+  model?: AgentModel; directory: CompanyDirectory; store: ReportStore; services: Services; config: Config;
+}) {
+  const { model, directory, store, services, config } = options;
+  const now = () => new Date(services.now()).toISOString();
+
+  function start(profile: CompanyProfile, trigger: Exclude<Trigger, "fixture">, signal?: AbortSignal): StartResult {
+    if (!model) return { status: "unconfigured" };
+    const { company } = profile;
+    const startedAt = now();
+    if (!store.start(company.id, startedAt)) return { status: "busy" };
+    const runModel = model;
+    const finished = (async () => {
+      try {
+        const result = await runAgent({ profile, model: runModel, services, config, trigger, signal });
+        if (result.status === "completed") {
+          await store.finish(company.id, {
+            startedAt, finishedAt: result.report.run.finishedAt,
+            status: "completed", error: null, unavailableTools: result.report.unavailableTools,
+          }, result.report);
+        } else {
+          await store.finish(company.id, { startedAt, finishedAt: now(), ...result }, null);
+        }
+      } catch {
+        const error: RunError = { code: "internal_error", message: runMessages.internal_error };
+        try {
+          await store.finish(company.id, { startedAt, finishedAt: now(), status: "failed", error, unavailableTools: [] }, null);
+        } catch {
+          store.finishInMemory(company.id, { startedAt, finishedAt: now(), status: "failed", error, unavailableTools: [] });
+        }
+      }
+      return store.response(company);
+    })();
+    return { status: "accepted", finished };
+  }
+
+  async function run(companyId: string, trigger: Exclude<Trigger, "fixture">, signal?: AbortSignal): Promise<StartResult> {
+    if (!model) return { status: "unconfigured" };
+    const profile = await directory.find(companyId);
+    return profile ? start(profile, trigger, signal) : { status: "not_found" };
+  }
+
+  return { start, run, configured: model !== undefined };
+}
+export type Runner = ReturnType<typeof createRunner>;
