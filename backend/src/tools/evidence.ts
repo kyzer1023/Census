@@ -121,6 +121,7 @@ export function filingMatch(text: string, claim: {
     const segment = segments.containing(amount.start);
     let offset = segment?.index ?? span.start;
     let context = segment?.segment ?? passage;
+    let tableRow = false;
     let header: string | undefined;
     for (const rows of tableRows) {
       const rowIndex = rows.findIndex(row => {
@@ -131,6 +132,7 @@ export function filingMatch(text: string, claim: {
         return true;
       });
       if (rowIndex < 0) continue;
+      tableRow = true;
       context = rows[rowIndex];
       header = rows.slice(0, rowIndex).findLast(row => datesIn(row).some(date => date.date));
       break;
@@ -156,7 +158,8 @@ export function filingMatch(text: string, claim: {
         supportDates.some(support => support.date === asOf) &&
         dateSpans.some(support => support.end >= span.start - 650 && support.start <= span.end + 650);
     };
-    if (dates.length === 1 && local.length === 1) return dateMatches(dates[0]);
+    if (dates.length === 1 && (local.length === 1 ||
+      (tableRow && !markers.length && dates[0].end <= local[0].start))) return dateMatches(dates[0]);
     if (dates.length) {
       if (!markers.length && dates.length > 1 && local.length === dates.length) {
         if (/\brespectively\b/i.test(context)) return dates[current].date === asOf;

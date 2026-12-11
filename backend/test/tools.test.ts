@@ -188,6 +188,14 @@ test("a table row can bind to its single dated header", () => {
   assert.equal(filingMatch(filing, claim, [[passage]]).dateBound, false);
 });
 
+test("one balance-sheet row date applies across its columns", () => {
+  const passage = "Balance, June 30, 2026 899,431 $ 141,912,320 352,543 $ 51,637,122 4,000 $ 289,639 " +
+    "1,084,176 $ 166,415,463 2,340,150 $ 360,254,544";
+  const claim = { passage, value: "2340150", asOf: "2026-06-30", unit: "SOL" as const };
+  assert.equal(filingMatch(passage, claim, [[passage]]).dateBound, true);
+  assert.equal(filingMatch(passage, claim).dateBound, false);
+});
+
 test("filing units recognize SOL per fully diluted share and other qualified shares", () => {
   for (const basis of ["fully diluted", "basic", "diluted", "adjusted"]) {
     const passage = "As of June 30, 2026, the issuer reported 0.25 SOL per " + basis + " share.";
