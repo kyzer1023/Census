@@ -13,7 +13,7 @@ import { readFile } from "node:fs/promises";
 import { ScriptedModel } from "../src/agent/model.ts";
 import type { AgentModel } from "../src/agent/model.ts";
 import { createDirectory } from "../src/companies/directory.ts";
-import type { CompanyListItem, CompanyReportResponse, Figure, Insight } from "../src/report/types.ts";
+import type { CompanyListItem, CompanyReportResponse, Figure, Insight, SourceLink } from "../src/report/types.ts";
 import { isReport } from "../src/report/validate.ts";
 import { createStore } from "../src/runs/store.ts";
 import { createRunner } from "../src/runs/runner.ts";
@@ -52,7 +52,7 @@ async function readFixture() {
 const fixture = await readFixture();
 const body = async <T>(response: Response) => await response.json() as T;
 type DirectoryJson = { agentConfigured: boolean; companies: CompanyListItem[] };
-type FeedJson = { items: { company: { id: string }; insight: Insight; figures: Record<string, Figure> }[] };
+type FeedJson = { items: { company: { id: string }; insight: Insight; figures: Record<string, Figure>; sources: SourceLink[] }[] };
 const config = parseConfig({});
 async function dependencies(fetch: typeof globalThis.fetch, model?: AgentModel) {
   const services = createServices(config, { fetch, now: () => Date.parse(fixture.generatedAt) });
@@ -249,6 +249,10 @@ test("the insights feed includes figures named by checks and the inputs to check
   assert.equal(response.status, 200);
   const feed = await body<FeedJson>(response);
   const evidence = feed.items[0].figures;
+  assert.ok(report.sources.length > gross.sourceIds.length);
+  for (const item of feed.items) {
+    assert.deepEqual(item.sources, report.sources.filter(source => item.insight.sourceIds.includes(source.id)));
+  }
   for (const id of [comparisonOnlyId, checkOnlyId, inputOnlyId]) {
     assert.deepEqual(evidence[id], report.figures[id], "missing figure " + id);
   }

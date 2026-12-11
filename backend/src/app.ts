@@ -140,7 +140,8 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
           return withFreshness(report, evaluatedAt).insights.map(insight => {
             const ids = [...insight.figureIds, ...insight.checks.flatMap(checkFigureIds)];
             const figures = Object.fromEntries(reachable(ids, id => report.figures[id]).map(figure => [figure.id, figure]));
-            return { company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture, insight, figures };
+            const sources = report.sources.filter(source => insight.sourceIds.includes(source.id));
+            return { company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture, insight, figures, sources };
           });
         });
         send(200, { items });
