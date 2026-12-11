@@ -5,6 +5,7 @@ import { generateFixture } from "../scripts/fixture.ts";
 import { replayRecordings } from "../scripts/recordings.ts";
 import { ScriptedModel } from "../src/agent/model.ts";
 import { runAgent } from "../src/agent/runtime.ts";
+import { dfdvProfile } from "../src/companies/profiles.ts";
 import { parseConfig } from "../src/config.ts";
 import { isReport } from "../src/report/validate.ts";
 import { createServices } from "../src/tools/services.ts";
@@ -167,6 +168,21 @@ test("a known epoch lag flags pool identity and keeps the insight", async () => 
   assert.equal(check?.outcome, "flag");
   assert.equal(check.evidence.accounts[0].currentEpoch, 1111);
   assert.equal(check.evidence.accounts[0].epochStatus, "lagging");
+});
+
+test("a fixed top-five pool metric can be named only when its figure supports the claim", async () => {
+  const model = new ScriptedModel(i => i === 0
+    ? [action("solana_stake_pool", { poolAddress: config.stakePoolAddress })]
+    : [action("submit_report", { insights: [
+      ["The top-five validator share was {f4}.", ["f4"]],
+      ["The top-five validator share was {f3}.", ["f3"]],
+      ["There were five validators with a stake share of {f4}.", ["f4"]],
+    ].map(([claim, figureIds]) => ({ claim, figureIds, measure: "pool_validator_concentration", period: { kind: "current" } })) })]);
+  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
+    services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: replay }) });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The top-five validator share was 100%."]);
+  assert.deepEqual(result.report.droppedInsights.map(insight => insight.reason), ["unbacked_number", "unbacked_number"]);
 });
 
 const other: CompanyProfile = {

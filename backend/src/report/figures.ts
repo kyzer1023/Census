@@ -1,5 +1,10 @@
 import type { CheckResult, Figure, FigureId, MeasureId, ToolId } from "./types.ts";
 
+export const topFiveValidatorShare = {
+  label: "Top five validators' share",
+  claimTerm: /\btop[- ](?:five|5)(?=[- ]validators?\b)/gi,
+};
+
 export const measureLabels: Record<MeasureId, string> = {
   sol_holdings: "SOL holdings",
   adjusted_common_shares: "Adjusted common shares",

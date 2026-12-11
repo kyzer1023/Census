@@ -2,6 +2,7 @@ import { decimal, display, serialize } from "../calc/rational.ts";
 import type { Rational } from "../calc/rational.ts";
 import { evaluate } from "../calc/expression.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
+import { topFiveValidatorShare } from "../report/figures.ts";
 import type {
   Figure, DerivedFigure, InputFigure, MeasureId, PoolIdentity, Unit, ToolCallRecord, UnavailableTool,
 } from "../report/types.ts";
@@ -219,7 +220,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           [entry("Pool total SOL", "pool_total_sol", "SOL"), pool.totalPoolSol],
           [entry("Pool validator count", "pool_validator_count", "count"), pool.validatorCount],
           [entry("Top validator share", "pool_validator_concentration", "fraction"), pool.concentration.topValidatorShare],
-          [entry("Top five validators' share", "pool_validator_concentration", "fraction"), pool.concentration.top5Share],
+          [entry(topFiveValidatorShare.label, "pool_validator_concentration", "fraction"), pool.concentration.top5Share],
           [entry("Validator concentration (HHI)", "pool_validator_concentration", "index"), pool.concentration.hhi],
         ] as const;
         for (const [fields, value] of readings) apiInput(context, fields, value, timing, link, {}, account);

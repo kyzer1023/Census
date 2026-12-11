@@ -364,7 +364,7 @@
       "measureLabel": "Estimated gross treasury value in USD"
     },
     {
-      "claim": "The top validator accounted for 100% of stake across the dfdvSOL pool.",
+      "claim": "Across the dfdvSOL pool, the top validator accounted for 100% of stake, the top-five validator share was 100%, and HHI was 1.00.",
       "figureIds": [
         "f10",
         "f11",
