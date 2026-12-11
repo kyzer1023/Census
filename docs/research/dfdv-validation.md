@@ -1,6 +1,5 @@
 # DFDV SOL treasury validation
 
-**Census CoinGecko Hackathon · Research reviewed 11 December 2026**  
 **Historical comparison · 12 August to 30 September 2026 (49 days)**
 
 ## Executive summary

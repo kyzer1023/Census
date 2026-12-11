@@ -1,8 +1,6 @@
 # CoinGecko and Solana source validation
 
-**Reviewed 11 December 2026** · Repository `main` at `5a5fc50`
-
-The recorded API and RPC inputs were captured at **2026-12-10 19:34:04.473 UTC**. This review checked official documentation and issuer disclosures and independently decoded or calculated from the committed recordings. Direct read-only requests to the public CoinGecko quote and Solana RPC failed DNS resolution in the execution environment. No CoinGecko or model credential was configured there. The findings below describe the recording and its replay. [Recorded inputs at reviewed commit](https://github.com/kyzer1023/Census/tree/5a5fc50/backend/fixtures/recorded) · [Schema v2 fixture](https://github.com/kyzer1023/Census/blob/5a5fc50/backend/fixtures/dfdv-report.json)
+This review checked official documentation and issuer disclosures and independently decoded or calculated from the committed recordings. Direct read-only requests to the public CoinGecko quote and Solana RPC failed DNS resolution in the execution environment. No CoinGecko or model credential was configured there. The findings below describe the recording and its replay. [Recorded inputs at reviewed commit](https://github.com/kyzer1023/Census/tree/5a5fc50/backend/fixtures/recorded) · [Schema v2 fixture](https://github.com/kyzer1023/Census/blob/5a5fc50/backend/fixtures/dfdv-report.json)
 
 ## CoinGecko field and identity checks
 
@@ -59,8 +57,3 @@ The independent read decoded account bytes and checked the list owner and accoun
 
 The fixture's 100% is supported for **pool-wide validator-list stake** under this denominator. The pool can hold SOL from other depositors and DFDV can hold SOL outside it. Corporate treasury concentration requires separate custody and delegation evidence. HHI is an index. The fixture renders its `fraction` as 100%, so the evidence view should render **1.00** and label the scale. The published pool check exposes address, mint, an `epoch` field and read time. Kyzer should retain slot, owner, linked accounts, stake operands, and current network epoch or a raw capture reference, and label the existing epoch value as **pool last update**. [Current stake-pool reader](https://github.com/kyzer1023/Census/blob/5a5fc50/backend/src/tools/stake-pool.ts) · [Current pool check](https://github.com/kyzer1023/Census/blob/5a5fc50/backend/src/verify/checks.ts)
 
-## Outstanding MVP checks
-
-- **Run and demo.** The repository contains a scripted fixture and captured API/RPC inputs. Neither README identifies a confirmed deployment or a completed model-run artifact. Obtain a completed DFDV report and its API envelope, then verify source passages, dated corroboration, badges and unavailable tool behavior against the [benchmark](dfdv-validation.md).
-- **Phone and README.** The README explains the three source types, the fixture and manual badge policy. Update its verification section with the criteria link after Kyzer adopts the date gate. In the deployed **See evidence** view, check measurement versus publication and retrieval times, stale and recorded labels, original CoinGecko source links and attribution, HHI rendering and the pool-wide scope.
-- **Other SOL treasuries.** The recording includes 24 directory entries, but no completed comparable report for another company was available. Spot-check a small sample after the DFDV run passes, using the same issuer/date/denominator rules. Record a missing filing or comparison explicitly.

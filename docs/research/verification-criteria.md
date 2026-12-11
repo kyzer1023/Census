@@ -1,7 +1,5 @@
 # Census MVP verification criteria
 
-**Research baseline** · 11 December 2026 · Report Schema v2 on `main` at `5a5fc50`
-
 These rules apply to any SOL treasury company. Use issuer-specific identifiers and definitions as evidence inputs. Keep financial formulas, date tests, and publication rules reusable. The [DFDV benchmark](dfdv-validation.md) supplies independently checked examples. The [live-source review](live-source-validation.md) shows how the recorded comparisons should be classified. [Census MVP](https://github.com/kyzer1023/Census/blob/5a5fc50/docs/mvp.md) · [Current backend checks](https://github.com/kyzer1023/Census/blob/5a5fc50/backend/src/verify/checks.ts)
 
 ## Publication gates
@@ -60,4 +58,3 @@ These are MVP warning windows, not a freshness service level. Main's default sch
 | Stored checks freeze at run time. Pool identity records address, mint, a read time and pool `lastUpdateEpoch` under `epoch`. Raw RPC slots and the list balance inputs are absent from the fixture report. | Keep age warnings current on replayed and served reports. Retain finalized slot and validator stakes or a resolvable raw capture pointer, and distinguish current epoch from last-update epoch. Display HHI as a 0–1 index, not as a percentage holding. |
 | Registry is empty and matches filing inputs by company, measure, date and value. | Review the five [handoff records](dfdv-evidence.json), require successful filing proof and retain provenance in the badge's evidence. Compare the source and unit when ambiguity is possible. Agent calculations and provider figures remain ineligible for manual badges. |
 
-Kyzer owns behavior changes and regression tests. Chin Qian owns freshness, attribution, and evidence rendering on the phone. Capture a completed DFDV run before extending the check to other companies.
