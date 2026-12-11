@@ -379,7 +379,7 @@ test("a cross-check outage keeps the insight and its completed disagreement", as
 });
 
 test("the same-date SOL Strategies balance that includes liquid-staked SOL cannot corroborate native SOL", async () => {
-  const url = "https://www.sec.gov/Archives/edgar/data/1846839/000110465926062847/tm2614311d1_ex99-1.htm";
+  const url = "https://www.sec.gov/Archives/edgar/data/1846839/000110465926078609/tm2619131d1_ex99-1.htm";
   const disclosure = "https://solstrategies.io/press-releases/sol-strategies-march-2026-monthly-business-update";
   const date = "2026-03-31";
   const passage = "The company held 441,915 SOL as of March 31, 2026.";
