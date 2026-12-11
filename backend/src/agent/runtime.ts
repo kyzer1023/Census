@@ -92,6 +92,7 @@ function instructions(profile: CompanyProfile) {
     "Keep clock times in figure evidence. Refer to a timestamped quote or on-chain read in the claim without spelling out the time.",
     "Identify the measure and attribute company-reported net figures. Gross and net per-share measures use different inputs.",
     "For historical insights set dates to their measurement dates. For current insights use fresh data with source timestamps.",
+    "Submit each finding once, even if multiple passages or figures support it.",
     "Use submit_report to finish. If it requests revisions, submit replacements only for the listed rejected claims. Accepted claims are retained. Provide no chat, recommendations, or actions. Verification status comes from Census.",
     JSON.stringify(profile),
   ].join("\n");
@@ -103,6 +104,7 @@ async function assemble(
 ) {
   const insights: Insight[] = [];
   const accepted: InsightDraft[] = [];
+  const acceptedByFinding = new Map<string, Insight>();
   const droppedInsights: DroppedInsight[] = [];
   const crossSource = createCrossSourceCheck(profile, session, config.criteria);
   const requiredIds = new Set<string>();
@@ -157,11 +159,19 @@ async function assemble(
       continue;
     }
 
+    const inputs = inputsOf(figures);
+    const tuples = new Set(inputs.map(({ measure, measuredAt, value }) => JSON.stringify([measure, measuredAt, value])));
+    const finding = JSON.stringify([draft.measure, [...tuples].sort()]);
     const checks = [sourceRecomputation(figures, session), measureDistinction(draft, figures),
       staleness(draft, figures, config.criteria, clock())];
     const identity = poolIdentity(profile, figures, session);
     if (identity) checks.push(identity);
     if (!checks.some(check => check.outcome === "fail")) {
+      const duplicate = acceptedByFinding.get(finding);
+      if (duplicate) {
+        drop("duplicate", `The report keeps ${duplicate.id} for this finding. ${duplicate.claim}`);
+        continue;
+      }
       const cross = await crossSource(figures);
       if (cross) checks.push(cross);
     }
@@ -172,31 +182,28 @@ async function assemble(
       drop("check_failed", "An insight check failed.", checks);
       continue;
     }
-    const reportedBy = inputsOf(figures).find(figure => figure.measure === draft.measure && figure.reportedBy)?.reportedBy;
+    const reportedBy = inputs.find(figure => figure.measure === draft.measure && figure.reportedBy)?.reportedBy;
     const withEvidence = reachable(evidenceIds, id => session.figures.get(id));
     for (const figure of withEvidence) publishedIds.add(figure.id);
     const sourceIds = [...new Set(inputsOf(withEvidence).map(figure => figure.source.sourceId))];
-    insights.push({
+    const insight: Insight = {
       ...draft, id: "insight-" + (insights.length + 1), figureIds: ids, checks, sourceIds,
       claim: claim.replace(placeholders, (_, id: string) => session.figures.get(id)?.display ?? ""),
       measureLabel: measureLabels[draft.measure], reportedBy,
-    });
+    };
+    insights.push(insight);
     accepted.push({ ...draft, figureIds: ids });
+    acceptedByFinding.set(finding, insight);
   }
   const used = reachable(requiredIds, id => session.figures.get(id));
   const sourceIds = new Set(inputsOf(used).map(figure => figure.source.sourceId));
-  const badgedRecords = new Set<string>();
   const figures: Record<string, Figure> = Object.fromEntries(used.map(figure => {
     const proof = session.proofs.get(figure.id);
     if (figure.kind !== "input" || proof?.kind !== "filing" || !publishedIds.has(figure.id)) return [figure.id, figure];
     const { passageFound, valueFound, dateFound, dateBound } = proof.match;
     if (passageFound && valueFound && dateFound && dateBound) {
       const verification = verifyManually(profile.company.id, figure);
-      const key = JSON.stringify([figure.measure, figure.measuredAt, figure.value]);
-      if (verification.status === "verified" && !badgedRecords.has(key)) {
-        badgedRecords.add(key);
-        return [figure.id, { ...figure, verification }];
-      }
+      if (verification.status === "verified") return [figure.id, { ...figure, verification }];
     }
     return [figure.id, figure];
   }));
@@ -251,7 +258,8 @@ export async function runAgent(options: {
             !acceptedClaims.has(parseDraft(draft)?.claim ?? ""))].slice(0, 12) : drafts;
           const assembled = await untilAborted(() => assemble(candidates, session, profile,
             config, services.now, signal, containsSecret), signal);
-          const rejected = assembled.content.droppedInsights.filter(draft => draft.reason !== "tool_unavailable");
+          const rejected = assembled.content.droppedInsights.filter(draft =>
+            draft.reason !== "tool_unavailable" && draft.reason !== "duplicate");
           if (!firstSubmission && turn + 1 < config.agentMaxSteps && rejected.length) {
             firstSubmission = assembled;
             conversation.input.push({
@@ -262,6 +270,9 @@ export async function runAgent(options: {
               })) }),
             });
             continue;
+          }
+          if (firstSubmission) {
+            assembled.content.droppedInsights.unshift(...firstSubmission.content.droppedInsights.filter(draft => draft.reason === "duplicate"));
           }
           return finish(assembled);
         }

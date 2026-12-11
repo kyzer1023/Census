@@ -151,7 +151,7 @@ export interface Insight extends InsightDraft {
 
 export interface DroppedInsight {
   claim: string;
-  reason: "unbacked_figure" | "unbacked_number" | "no_figures" | "check_failed" | "tool_unavailable" | "invalid";
+  reason: "unbacked_figure" | "unbacked_number" | "no_figures" | "check_failed" | "tool_unavailable" | "invalid" | "duplicate";
   detail: string;
   checks?: CheckResult[];
 }

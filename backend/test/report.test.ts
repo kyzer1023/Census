@@ -9,6 +9,7 @@ import { runAgent } from "../src/agent/runtime.ts";
 import { dfdvFilings, dfdvProfile } from "../src/companies/profiles.ts";
 import { parseConfig } from "../src/config.ts";
 import { isReport } from "../src/report/validate.ts";
+import { filingMatch } from "../src/tools/evidence.ts";
 import { createServices } from "../src/tools/services.ts";
 import type { CompanyProfile } from "../src/companies/profiles.ts";
 
@@ -69,33 +70,90 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   ]);
   assert.deepEqual(pool.figureIds.map(id => [report.figures[id].unit, report.figures[id].display]),
     [["fraction", "100%"], ["fraction", "100%"], ["index", "1.00"]]);
+  const registryTuples = [
+    ["sol_holdings", "2026-08-12", "2311523"],
+    ["sol_holdings", "2026-09-30", "2549137"],
+    ["adjusted_common_shares", "2026-08-12", "32800000"],
+    ["adjusted_common_shares", "2026-09-30", "40300000"],
+    ["net_sol_per_share_constant_price", "2026-09-30", "22.8"],
+  ];
   const badged = Object.values(report.figures).filter(figure => figure.verification.status === "verified");
-  assert.deepEqual(badged.map(figure => [figure.id, figure.kind === "input" && figure.sourceKind]),
-    [...gross.figureIds.slice(0, 4), net.figureIds[0]].map(id => [id, "filing"]));
+  const services = createServices(config, { fetch: replay });
+  const tuples = new Set<string>();
+  for (const figure of badged) {
+    assert.ok(figure.kind === "input" && figure.sourceKind === "filing" && figure.source.passage);
+    tuples.add(JSON.stringify([figure.measure, figure.measuredAt, figure.value]));
+    const document = await services.sec.document(figure.source.url);
+    assert.equal(document.status, "ok");
+    assert.deepEqual(filingMatch(document.data.text, {
+      value: figure.value, asOf: figure.measuredAt, measure: figure.measure, unit: figure.unit,
+      passage: figure.source.passage, datePassage: figure.source.datePassage,
+    }, document.data.tables), { passageFound: true, valueFound: true, dateFound: true, dateBound: true });
+  }
+  assert.deepEqual(tuples, new Set(registryTuples.map(tuple => JSON.stringify(tuple))));
   const withoutProvenance = structuredClone(stored);
   delete withoutProvenance.figures[gross.figureIds[0]];
   assert.equal(isReport(withoutProvenance), false);
 });
 
-test("two citations of the same registry record award only one badge", async () => {
+test("distinct findings badge each filing citation of the same registry figure", async () => {
   const asOf = "2026-08-12";
   const model = new ScriptedModel((i, prior) => {
-    if (i === 0) return [action("sec_fetch_document", { url: dfdvFilings.letter })];
+    if (i === 0) return [action("sec_fetch_document", { url: dfdvFilings.letter }),
+      action("sec_fetch_document", { url: dfdvFilings.earnings })];
     const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
-    if (i === 1) return ["Gross SOL and equivalents", "Issuer-reported SOL and equivalents"].map(label => action("sec_extract_figure", {
-      documentId, label, measure: "sol_holdings", unit: "SOL", value: "2311523", asOf,
-      passage: "August 12, 2026 (Q2’26 Update) 2,311,523",
-    }));
+    if (i === 2) return [
+      ...["Gross SOL and equivalents", "Issuer-reported SOL and equivalents"].map(label => action("sec_extract_figure", {
+        documentId, label, measure: "sol_holdings", unit: "SOL", value: "2311523", asOf,
+        passage: "August 12, 2026 (Q2’26 Update) 2,311,523",
+      })),
+      action("sec_extract_figure", {
+        documentId: (prior[1] as { data: { documentId: string } }).data.documentId,
+        label: "September SOL and equivalents", measure: "sol_holdings", unit: "SOL", value: "2549137", asOf: "2026-09-30",
+        passage: "Total SOL and SOL equivalents increased to 2,549,137 at September 30",
+        datePassage: "increasing over 300% from August 12 through September 30, 2026.",
+      }),
+    ];
     return [action("submit_report", { insights: [
       { claim: "Gross holdings were {f1}.", measure: "sol_holdings", figureIds: ["f1"], period: { kind: "historical", dates: [asOf] } },
-      { claim: "The issuer's reported holdings were {f2}.", measure: "sol_holdings", figureIds: ["f2"], period: { kind: "historical", dates: [asOf] } },
+      { claim: "Gross holdings rose from {f2} to {f3}.", measure: "sol_holdings", figureIds: ["f2", "f3"],
+        period: { kind: "historical", dates: [asOf, "2026-09-30"] } },
     ] })];
   });
   const result = await runAgent({ profile: dfdvProfile(config), config, model, trigger: "on_demand",
     services: createServices(config, { fetch: replay, now: () => Date.parse("2026-12-10T19:34:05Z") }) });
   assert.equal(result.status, "completed");
   assert.equal(result.report.insights.length, 2);
-  assert.deepEqual(Object.values(result.report.figures).filter(f => f.verification.status === "verified").map(f => f.id), ["f1"]);
+  assert.deepEqual(Object.values(result.report.figures).filter(f => f.verification.status === "verified").map(f => f.id), ["f1", "f2", "f3"]);
+});
+
+test("the DFDV net SPS finding publishes once even when equivalent citations have different figure IDs", async () => {
+  const asOf = "2026-09-30";
+  const measure = "net_sol_per_share_constant_price";
+  const kept = "DFDV reported net SOL per adjusted share growth of {f1} at a constant SOL price.";
+  const duplicate = "At a constant SOL price, DFDV reported that net SOL per adjusted share rose {f2}.";
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: dfdvFilings.letter })];
+    const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+    if (i === 1) return ["Net SPS growth", "Issuer's constant-price result"].map(label => action("sec_extract_figure", {
+      documentId, label, measure, unit: "percent", value: "22.8", asOf,
+      passage: "The constant-price comparison uses SOL at $117.99 on both dates and deducts both the April 2030 and July 2030 convertible notes at outstanding principal. This produces approximately 22.8% SPS growth.",
+      datePassage: "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively.",
+    }));
+    assert.equal(i, 3, "A duplicate should not trigger a revision");
+    return [action("submit_report", { insights: [kept, duplicate].map(claim => ({
+      claim, measure, figureIds: [], period: { kind: "historical", dates: [asOf] },
+    })) })];
+  });
+  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
+    services: createServices(config, { fetch: replay, now: () => Date.parse(stored.generatedAt) }) });
+  assert.equal(result.status, "completed");
+  assert.equal(isReport(result.report), true);
+  assert.deepEqual(result.report.insights.map(({ claim, figureIds }) => [claim, figureIds]), [[kept.replace("{f1}", "22.8%"), ["f1"]]]);
+  assert.equal(result.report.figures.f2, undefined);
+  const [dropped] = result.report.droppedInsights;
+  assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]), [[duplicate, "duplicate"]]);
+  assert.ok(dropped.detail.includes(result.report.insights[0].claim));
 });
 
 test("a CoinGecko treasury outage keeps the DFDV filing insights and reports the unavailable comparison", async () => {
@@ -212,12 +270,14 @@ test("the agent can repair rejected claim wording while retaining accepted insig
     ({ claim, measure, figureIds, period: { kind: "current" } });
   const quote = draft("CoinGecko quoted SOL at {f1} at nineteen hours UTC.", "sol_usd_price", ["f1"]);
   const pool = draft("The top-five validator share was {f5}.", "pool_validator_concentration", ["f5"]);
+  const duplicate = { ...pool, claim: "The pool's top-five validator share was {f5}." };
   const model = new ScriptedModel((turn, previous) => {
     if (turn === 0) return [action("coingecko_sol_price", {}),
       action("solana_stake_pool", { poolAddress: config.stakePoolAddress })];
-    if (turn === 2) return [action("submit_report", { insights: [quote, pool] })];
+    if (turn === 2) return [action("submit_report", { insights: [quote, pool, duplicate] })];
     const feedback = previous[2] as { status: string; rejected: { reason: string }[] };
-    if (feedback.status !== "revise" || feedback.rejected[0]?.reason !== "unbacked_number") return "";
+    assert.equal(feedback.status, "revise");
+    assert.deepEqual(feedback.rejected.map(item => item.reason), ["unbacked_number"]);
     return [action("submit_report", { insights: [
       { ...quote, claim: "CoinGecko's timestamped SOL quote was {f1}." },
     ] })];
@@ -227,7 +287,7 @@ test("the agent can repair rejected claim wording while retaining accepted insig
   assert.equal(result.status, "completed");
   assert.deepEqual(result.report.insights.map(insight => insight.claim),
     ["The top-five validator share was 100%.", "CoinGecko's timestamped SOL quote was $59.26."]);
-  assert.deepEqual(result.report.droppedInsights, []);
+  assert.deepEqual(result.report.droppedInsights.map(({ reason, claim }) => [reason, claim]), [["duplicate", duplicate.claim]]);
 });
 
 const other: CompanyProfile = {
@@ -598,19 +658,20 @@ test("claims accept dates and reporting periods but reject unbacked numbers", as
     "CoinGecko reported a SOL quote of {f1} in the third quarter.",
     "The SOL quote was {f1} in the second half of 2026.",
   ];
-  const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
-    [action("submit_report", { insights: [...supported, ...unbacked].map(claim => ({
-      claim, measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" },
-    })) })]);
-  const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
-    services: createServices(config, { now: () => now, fetch: async () => Response.json({
-      solana: { usd: 60, last_updated_at: now / 1000 },
-    }) }),
-  });
-  assert.equal(result.status, "completed");
-  assert.deepEqual(result.report.insights.map(insight => insight.claim), supported.map(claim => claim.replace("{f1}", "$60")));
-  assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
-    unbacked.map(claim => [claim, "unbacked_number"]));
+  const services = createServices(config, { now: () => now, fetch: async () => Response.json({
+    solana: { usd: 60, last_updated_at: now / 1000 },
+  }) });
+  for (const validClaim of supported) {
+    const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
+      [action("submit_report", { insights: [validClaim, ...unbacked].map(claim => ({
+        claim, measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" },
+      })) })]);
+    const result = await runAgent({ config, profile: other, model, trigger: "on_demand", services });
+    assert.equal(result.status, "completed");
+    assert.deepEqual(result.report.insights.map(insight => insight.claim), [validClaim.replace("{f1}", "$60")]);
+    assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
+      unbacked.map(claim => [claim, "unbacked_number"]));
+  }
 });
 
 test("model errors, unfinished runs and the turn cap produce distinct run outcomes", async () => {

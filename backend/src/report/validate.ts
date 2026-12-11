@@ -135,6 +135,6 @@ export function isReport(value: unknown): value is InsightReport {
   return insights.every(insight => insight.figureIds.every(hasFigure) && insight.sourceIds.every(key => sourceIds.has(key)) &&
     insight.checks.every(check => check.figureIds.every(hasFigure))) &&
     droppedInsights.every((row: unknown) => isRecord(row) && typeof row.claim === "string" && text(row.detail) &&
-      member(row.reason, ["unbacked_figure", "unbacked_number", "no_figures", "check_failed", "tool_unavailable", "invalid"]) &&
+      member(row.reason, ["unbacked_figure", "unbacked_number", "no_figures", "check_failed", "tool_unavailable", "invalid", "duplicate"]) &&
       (row.checks === undefined || (listing(row.checks, isCheck) && row.checks.every(check => check.figureIds.every(hasFigure)))));
 }
