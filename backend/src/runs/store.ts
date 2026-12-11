@@ -7,7 +7,6 @@ import type {
 } from "../report/types.ts";
 import { isReport, isInstant, isRunError, isUnavailable } from "../report/validate.ts";
 import { isRecord } from "../tools/live.ts";
-import { verifyManually } from "../verify/manual-verifications.ts";
 
 type FinishedRun = {
   startedAt: string;
@@ -36,9 +35,6 @@ export async function createStore(fixture: InsightReport | null, root?: string) 
           (saved.report !== null && (!isReport(saved.report) || saved.report.company.id !== id)) ||
           (saved.latest.status === "completed" && (saved.report === null || saved.report.run.trigger === "fixture" ||
             saved.report.run.finishedAt !== saved.latest.finishedAt))) continue;
-        if (saved.report) {
-          for (const figure of Object.values(saved.report.figures)) figure.verification = verifyManually(id, figure);
-        }
         states.set(id, { latest: saved.latest, report: saved.report });
       } catch {
         // A corrupt state file cannot replace the fixture or other companies' reports.

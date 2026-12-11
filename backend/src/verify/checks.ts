@@ -1,5 +1,5 @@
 import { evaluate } from "../calc/expression.ts";
-import { decimal, serialize } from "../calc/rational.ts";
+import { decimal, rational, serialize } from "../calc/rational.ts";
 import type { Rational } from "../calc/rational.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
@@ -39,6 +39,7 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
         if (!proof.match.passageFound) reason = "The cited passage is absent from the filing.";
         else if (!proof.match.valueFound) reason = "The value is absent from the cited passage.";
         else if (!proof.match.dateFound) reason = "The measurement date is absent from the filing evidence.";
+        else if (!proof.match.dateBound) reason = "The filing evidence does not pair the cited value with its measurement date.";
       } else if (serialize(decimal(proof.value)).value !== figure.value) {
         reason = "The input differs from the tool result.";
       }
@@ -47,8 +48,25 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
         const recomputed = recompute(figure);
         const result = serialize(recomputed);
         const recorded = session.values.get(figure.id);
-        if (!recorded || result.value !== figure.value || result.exact !== figure.exact ||
-          recorded.numerator !== recomputed.numerator || recorded.denominator !== recomputed.denominator) {
+        if (figure.measure === "gross_sol_per_adjusted_share") {
+          const operands = inputsOf(figure.inputs.flatMap(({ figureId }) => byId.get(figureId) ?? []));
+          const holdings = operands.find(operand => operand.measure === "sol_holdings" && operand.unit === "SOL");
+          const shares = operands.find(operand => operand.measure === "adjusted_common_shares" &&
+            operand.sourceKind === "filing" && operand.unit === "shares");
+          if (!shares) reason = "Gross SOL per adjusted share requires an issuer filing's adjusted common shares denominator.";
+          else if (!holdings || figure.inputs.length !== 2) reason = "Gross SOL per adjusted share requires one SOL holdings input.";
+          else if (holdings.measuredAt !== shares.measuredAt) {
+            reason = "The holdings and adjusted common shares have different measurement dates.";
+          } else {
+            const sol = recompute(holdings);
+            const count = recompute(shares);
+            const ratio = rational(sol.numerator * count.denominator, sol.denominator * count.numerator);
+            if (figure.unit !== "SOL_per_share" || ratio.numerator !== recomputed.numerator ||
+              ratio.denominator !== recomputed.denominator) reason = "The calculation must divide SOL holdings by adjusted common shares.";
+          }
+        }
+        if (!reason && (!recorded || result.value !== figure.value || result.exact !== figure.exact ||
+          recorded.numerator !== recomputed.numerator || recorded.denominator !== recomputed.denominator)) {
           reason = "The full-precision result differs from the recorded calculation.";
         }
       } catch {

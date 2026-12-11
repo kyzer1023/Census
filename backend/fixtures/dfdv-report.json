@@ -474,7 +474,10 @@
       "callId": "call-4",
       "display": "2,311,523 SOL",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "SOL and equivalents reported by DFDV, rounded to whole units."
       }
     },
     "f2": {
@@ -489,7 +492,7 @@
       "source": {
         "sourceId": "edgar-e4f7898e56f1111eabd4cf13",
         "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm",
-        "passage": "Total SOL and SOL equivalents increased to 2,549,137 at September 30, up approximately 10% from the August 12 earnings update.",
+        "passage": "Total SOL and SOL equivalents increased to 2,549,137 at September 30",
         "datePassage": "increasing over 300% from August 12 through September 30, 2026."
       },
       "exact": true,
@@ -498,7 +501,10 @@
       "callId": "call-5",
       "display": "2,549,137 SOL",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "Quarter-end SOL and equivalents reported by DFDV."
       }
     },
     "f3": {
@@ -522,7 +528,10 @@
       "callId": "call-6",
       "display": "32,800,000",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "DFDV reported about 32.8 million adjusted common shares in August."
       }
     },
     "f4": {
@@ -545,7 +554,10 @@
       "callId": "call-7",
       "display": "40,300,000",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "DFDV reported about 40.3 million adjusted common shares at quarter-end."
       }
     },
     "f13": {
@@ -812,7 +824,10 @@
       "callId": "call-8",
       "display": "22.8%",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "DFDV reported 22.8% growth using a fixed SOL price of $117.99. The reported figure and methodology were checked, but the result could not be independently reproduced."
       }
     },
     "f15": {
@@ -853,7 +868,8 @@
       "source": {
         "sourceId": "edgar-1731723431fc957db2895440",
         "url": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000199/dfdv-20261207.htm",
-        "passage": "November 27, 2026 December 4, 2026 % Change SOL and SOL equivalents 2,628,799 2,633,717 NM"
+        "passage": "SOL and SOL equivalents 2,628,799 2,633,717 NM",
+        "datePassage": "November 27, 2026 December 4, 2026 % Change"
       },
       "exact": true,
       "id": "f6",
@@ -1100,7 +1116,7 @@
         "unit": "SOL",
         "value": "2549137",
         "asOf": "2026-09-30",
-        "passage": "Total SOL and SOL equivalents increased to 2,549,137 at September 30, up approximately 10% from the August 12 earnings update.",
+        "passage": "Total SOL and SOL equivalents increased to 2,549,137 at September 30",
         "datePassage": "increasing over 300% from August 12 through September 30, 2026."
       },
       "status": "ok",
@@ -1187,7 +1203,8 @@
         "unit": "SOL",
         "value": "2633717",
         "asOf": "2026-12-04",
-        "passage": "November 27, 2026 December 4, 2026 % Change SOL and SOL equivalents 2,628,799 2,633,717 NM"
+        "passage": "SOL and SOL equivalents 2,628,799 2,633,717 NM",
+        "datePassage": "November 27, 2026 December 4, 2026 % Change"
       },
       "status": "ok",
       "startedAt": "2026-12-10T19:34:04.473Z",

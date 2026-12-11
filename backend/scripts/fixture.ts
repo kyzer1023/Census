@@ -13,10 +13,11 @@ const start = "2026-08-12";
 const end = "2026-09-30";
 const latest = "2026-12-04";
 const shares = "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively.";
-const holding = "Total SOL and SOL equivalents increased to 2,549,137 at September 30, up approximately 10% from the August 12 earnings update.";
+const holding = "Total SOL and SOL equivalents increased to 2,549,137 at September 30";
 const net = "The constant-price comparison uses SOL at $117.99 on both dates and deducts both the April 2030 and July 2030 convertible notes at outstanding principal. This produces approximately 22.8% SPS growth.";
 const startHoldings = "August 12, 2026 (Q2’26 Update) 2,311,523 +13%";
-const latestHoldings = "November 27, 2026 December 4, 2026 % Change SOL and SOL equivalents 2,628,799 2,633,717 NM";
+const latestHoldings = "SOL and SOL equivalents 2,628,799 2,633,717 NM";
+const latestDates = "November 27, 2026 December 4, 2026 % Change";
 const endDate = "increasing over 300% from August 12 through September 30, 2026.";
 
 const call = (name: string, args: Record<string, unknown>) => ({ name, arguments: args });
@@ -57,7 +58,7 @@ export function benchmarkModel(poolAddress: string) {
       extract(1, "September adjusted common shares", "adjusted_common_shares", "shares", "40300000", end, shares),
       extract(1, "DFDV's reported net SPS change at a constant SOL price", "net_sol_per_share_constant_price",
         "percent", "22.8", end, net, shares),
-      extract(2, "Latest disclosed SOL and equivalents", "sol_holdings", "SOL", "2633717", latest, latestHoldings),
+      extract(2, "Latest disclosed SOL and equivalents", "sol_holdings", "SOL", "2633717", latest, latestHoldings, latestDates),
       call("coingecko_sol_price", {}),
       call("solana_stake_pool", { poolAddress }),
     ];

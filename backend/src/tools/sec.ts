@@ -60,6 +60,7 @@ export interface SecDocument {
   title: string;
   filingDate: string | null;
   text: string;
+  tables: string[][];
 }
 
 export function findPassages(text: string, query: string, maxResults: number) {
@@ -175,7 +176,9 @@ export function createSec(userAgent: string, deps: LiveDependencies) {
       ? responseFilings.data.find((row) => row.accession.replaceAll("-", "") === accession)?.filingDate ?? null : null;
     const title = documentText(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").slice(0, 200) || parsed.file;
     const documentId = "edgar-" + createHash("sha256").update(parsed.url).digest("hex").slice(0, 24);
-    return { documentId, url: parsed.url, cik: parsed.cik, accession, title, filingDate, text };
+    const tables = [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(([, table]) =>
+      [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(([, row]) => documentText(row)));
+    return { documentId, url: parsed.url, cik: parsed.cik, accession, title, filingDate, text, tables };
   }, deps), deps.now, 3_600_000);
   return { tickers, filings, documents, document };
 }

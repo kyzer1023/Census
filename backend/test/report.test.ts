@@ -55,7 +55,9 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
     ["2026-12-04", "2026-11-02", 32, "earlier_record_only", undefined]);
   assert.match(pool.claim, /100%/);
   assert.equal(pool.checks.find(check => check.check === "pool_identity")?.outcome, "pass");
-  assert.ok(Object.values(report.figures).every(figure => figure.verification.status === "unverified"));
+  const badged = Object.values(report.figures).filter(figure => figure.verification.status === "verified");
+  assert.deepEqual(badged.map(figure => [figure.id, figure.kind === "input" && figure.sourceKind]),
+    [...gross.figureIds.slice(0, 4), net.figureIds[0]].map(id => [id, "filing"]));
   const withoutProvenance = structuredClone(stored);
   delete withoutProvenance.figures[gross.figureIds[0]];
   assert.equal(isReport(withoutProvenance), false);
@@ -131,7 +133,8 @@ const other: CompanyProfile = {
 };
 const source = "https://www.sec.gov/Archives/edgar/data/123/000000012326000012/sample.htm";
 const asOf = "2026-09-30";
-const passage = "As of September 30, 2026, the company held 200 SOL and had 80 adjusted common shares outstanding.";
+const passage = "As of September 30, 2026, the company held 200 SOL.";
+const sameDateShares = "As of September 30, 2026, the company had 80 adjusted common shares outstanding.";
 const sharePassage = "As of October 1, 2026, the company disclosed 82 adjusted common shares.";
 const now = Date.parse("2026-12-10T10:00:00Z");
 
@@ -144,7 +147,8 @@ function otherFetch(balance = 200): typeof fetch {
       form: ["8-K"], primaryDocument: ["sample.htm"],
     } } });
     if (url.includes("index.json")) return Response.json({ directory: { item: [{ name: "sample.htm" }] } });
-    if (url === source) return new Response("<title>Sample filing</title><p>" + passage + "</p><p>" + sharePassage + "</p>");
+    if (url === source) return new Response("<title>Sample filing</title><p>" + passage + "</p><p>" + sameDateShares +
+      "</p><p>" + sharePassage + "</p>");
     if (url.includes("/transaction_history")) return Response.json({ transactions: [
       { date: Date.parse(asOf), coin_id: "solana", holding_balance: balance },
     ] });
@@ -168,7 +172,7 @@ function oneCompanyModel(options: { variant?: "holdings" | "compare" | "history"
     const extract = (measure: string, unit: string, value: string, cited = passage, measurement = asOf) =>
       action("sec_extract_figure", { documentId, label: measure, measure, unit, value, asOf: measurement, passage: cited });
     if (i === 4) return [
-      extract("sol_holdings", "SOL", "200"), extract("adjusted_common_shares", "shares", "80"),
+      extract("sol_holdings", "SOL", "200"), extract("adjusted_common_shares", "shares", "80", sameDateShares),
       extract("sol_holdings", "SOL", "201"), extract("sol_holdings", "SOL", "200", "Invented prose"),
       extract("sol_holdings", "SOL", "200", passage, "2026-09-29"),
     ];
@@ -257,6 +261,87 @@ test("a cross-check outage keeps the insight and its completed disagreement", as
   assert.equal(cross.evidence.comparisons[1].reason, "tool_outage");
   assert.deepEqual(cross.evidence.unavailableTools, ["coingecko_treasury"]);
   assert.deepEqual(result.report.unavailableTools.map(item => item.tool), ["coingecko_treasury"]);
+});
+
+test("publication rejects swapped filing cells, a wrong period, and values outside the cited row", async () => {
+  const header = "August 12, 2026 September 30, 2026";
+  const row = "SOL and equivalents 2,311,523 2,549,137";
+  const differentRow = "Another balance 100 2,549,137";
+  const html = "<table><tr><th>August 12, 2026</th><th>September 30, 2026</th></tr>" +
+    "<tr><td>SOL and equivalents</td><td>2,311,523</td><td>2,549,137</td></tr>" +
+    "<tr><td>Another balance</td><td>100</td><td>2,549,137</td></tr></table>" +
+    "<p>At September 30, 2026, liabilities were 100.</p><p>Total other assets were 50.</p>";
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: source })];
+    const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+    if (i === 1) return [
+      ["2549137", "2026-09-30", row, header],
+      ["2311523", "2026-09-30", row, header],
+      ["2549137", "2026-08-12", row, header],
+      ["2549137", "2026-09-29", row, header],
+      ["2311523", "2026-08-12", differentRow, header],
+      ["2549137", "2026-08-12", "2,549,137", "August 12, 2026"],
+      ["50", "2026-09-30", "Total other assets were 50.", "September 30, 2026"],
+    ].map(([value, asOf, passage, datePassage]) => action("sec_extract_figure", {
+      documentId, label: "Filing balance", measure: "sol_holdings", unit: "SOL", value, asOf, passage, datePassage,
+    }));
+    return [action("submit_report", { insights: Array.from({ length: 7 }, (_, index) => ({
+      claim: "The reported balance was {f" + (index + 1) + "}.", measure: "sol_holdings",
+      figureIds: ["f" + (index + 1)], period: { kind: "historical", dates: ["2026-09-30", "2026-08-12"] },
+    })) })];
+  });
+  const upstream = otherFetch();
+  const config = parseConfig({});
+  const result = await runAgent({ config, profile: { company: { id: "dfdv", name: "DFDV", ticker: "DFDV", secCik: "123" } },
+    model, trigger: "on_demand", services: createServices(config, { now: () => now,
+      fetch: (input, init) => String(input) === source ? Promise.resolve(new Response(html)) : upstream(input, init) }) });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(insight => insight.figureIds), [["f1"]]);
+  assert.equal(result.report.figures.f1.verification.status, "verified");
+  assert.ok(Object.values(result.report.figures).slice(1).every(figure => figure.verification.status === "unverified"));
+  assert.deepEqual(result.report.droppedInsights.map(insight =>
+    insight.checks?.find(check => check.check === "source_recomputation")?.evidence.mismatches[0].reason), [
+    "The filing evidence does not pair the cited value with its measurement date.",
+    "The filing evidence does not pair the cited value with its measurement date.",
+    "The measurement date is absent from the filing evidence.",
+    "The value is absent from the cited passage.",
+    "The filing evidence does not pair the cited value with its measurement date.",
+    "The filing evidence does not pair the cited value with its measurement date.",
+  ]);
+});
+
+test("gross SOL per adjusted share rejects mismatched dates and CoinGecko-implied denominators", async () => {
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: source })];
+    const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+    if (i === 1) return [
+      action("sec_extract_figure", { documentId, label: "SOL", measure: "sol_holdings", unit: "SOL",
+        value: "200", asOf, passage }),
+      action("sec_extract_figure", { documentId, label: "Shares", measure: "adjusted_common_shares",
+        unit: "shares", value: "82", asOf: "2026-10-01", passage: sharePassage }),
+      action("coingecko_treasury", { entityId: "sample" }),
+    ];
+    if (i === 4) return [action("calculate", { label: "Implied shares", measure: "implied_share_count", unit: "shares",
+      expression: "sol / ratio", inputs: { sol: "f3", ratio: "f4" } })];
+    if (i === 5) return ["f2", "f5"].map(shares => action("calculate", {
+      label: "Gross SOL per share", measure: "gross_sol_per_adjusted_share", unit: "SOL_per_share",
+      expression: "sol / shares", inputs: { sol: "f1", shares },
+    }));
+    return [action("submit_report", { insights: [
+      { claim: "SOL holdings were {f1}.", measure: "sol_holdings", figureIds: ["f1"], period: { kind: "current" } },
+      ...["f6", "f7"].map(id => ({ claim: "Gross SOL per adjusted share was {" + id + "}.",
+        measure: "gross_sol_per_adjusted_share", figureIds: [id], period: { kind: "historical", dates: [asOf, "2026-10-01"] } })),
+    ] })];
+  });
+  const result = await runAgent({ config, profile: { company: { ...other.company, secCik: "123" } }, model, trigger: "on_demand",
+    services: createServices(config, { now: () => now, fetch: otherFetch() }) });
+  assert.equal(result.status, "completed");
+  assert.equal(result.report.insights.length, 1);
+  assert.deepEqual(result.report.droppedInsights.map(insight =>
+    insight.checks?.find(check => check.check === "source_recomputation")?.evidence.mismatches[0].reason), [
+    "The holdings and adjusted common shares have different measurement dates.",
+    "Gross SOL per adjusted share requires an issuer filing's adjusted common shares denominator.",
+  ]);
 });
 
 test("a stale quote remains in the report with its measurement time and limit", async () => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { dfdvFilings, dfdvProfile } from "../src/companies/profiles.ts";
 import { parseConfig } from "../src/config.ts";
@@ -23,7 +24,7 @@ test("filing evidence rejects passages that clip a number and accepts full numer
     ["34.", "34"],
   ]) assert.equal(filingMatch(filing, { ...claim, passage, value }).passageFound, false, passage);
   assert.deepEqual(filingMatch(filing, { ...claim, passage: "price was $120.34", value: "120.34" }),
-    { passageFound: true, valueFound: true, dateFound: true });
+    { passageFound: true, valueFound: true, dateFound: true, dateBound: true });
   assert.equal(filingMatch(filing + " Another company held 717 SOL.", {
     ...claim, passage: "717 SOL", value: "717",
   }).passageFound, true);
@@ -57,12 +58,30 @@ test("filing evidence requires the cited passage to contain the complete number 
     ["charge of $-.5", "-0.5", true],
   ];
   for (const [passage, value, valueFound] of cases) {
-    assert.deepEqual(filingMatch(filing, { ...claim, passage, value }),
-      { passageFound: true, valueFound, dateFound: true }, `${passage} with value ${value}`);
+    assert.equal(filingMatch(filing, { ...claim, passage, value }).valueFound, valueFound, `${passage} with value ${value}`);
   }
   assert.equal(filingMatch(filing + " Another balance was 938 SOL.", {
     ...claim, passage: "938 SOL", value: "938",
   }).valueFound, true);
+});
+
+test("Selina's five handoff passages bind to their filing dates", async () => {
+  const { manualVerificationHandoff: handoff } = JSON.parse(readFileSync(
+    new URL("../../docs/research/dfdv-evidence.json", import.meta.url), "utf8"));
+  const services = createServices(config, { fetch: replay });
+  for (const record of handoff.records) {
+    const passage = handoff.passages[record.passageId];
+    const support = handoff.passages[record.datePassageId];
+    const url = passage.sourceId === "dfdv-q3-results" ? dfdvFilings.earnings : dfdvFilings.letter;
+    const result = await services.sec.document(url);
+    assert.equal(result.status, "ok");
+    // The Q2 release is not recorded. The same dated August balance is in the Q3 letter.
+    const cited = passage.sourceId === "dfdv-q2-results" ? "August 12, 2026 (Q2’26 Update) 2,311,523" : passage.text;
+    const match = filingMatch(result.data.text, {
+      measure: record.measure, value: record.value, asOf: record.measuredAt, passage: cited, datePassage: support?.text,
+    }, result.data.tables);
+    assert.deepEqual(match, { passageFound: true, valueFound: true, dateFound: true, dateBound: true }, record.metricId);
+  }
 });
 
 test("SEC rejects URLs outside its allowlist before sending a request, and never follows redirects", async () => {

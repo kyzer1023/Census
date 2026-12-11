@@ -128,7 +128,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         const result = read(context, await services.sec.document(parsed.url));
         if ("status" in result) return result;
         documents.set(result.documentId, result);
-        const { text, ...document } = result;
+        const { text, tables: _tables, ...document } = result;
         return { ...document, textLength: text.length, preview: text.slice(0, 500) };
       }
       case "sec_find_passages": {
@@ -147,7 +147,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         const document = documents.get(documentId);
         if (!document) return invalid;
         try { decimal(value); } catch { return invalid; }
-        const match = filingMatch(document.text, { value, asOf, passage, datePassage });
+        const match = filingMatch(document.text, { value, asOf, passage, datePassage, measure }, document.tables);
         const source = { id: documentId, url: document.url, title: document.title, publisher: "SEC EDGAR" };
         const reporter = measure === "net_sol_per_share_constant_price" ? profile.company.ticker : reportedBy;
         addInput(context, {

@@ -166,8 +166,13 @@ async function assemble(
   }
   const used = reachable(requiredIds, id => session.figures.get(id));
   const sourceIds = new Set(inputsOf(used).map(figure => figure.source.sourceId));
-  const figures: Record<string, Figure> = Object.fromEntries(used.map(figure =>
-    [figure.id, { ...figure, verification: verifyManually(profile.company.id, figure) }]));
+  const figures: Record<string, Figure> = Object.fromEntries(used.map(figure => {
+    const proof = session.proofs.get(figure.id);
+    if (proof?.kind !== "filing") return [figure.id, figure];
+    const { passageFound, valueFound, dateFound, dateBound } = proof.match;
+    return [figure.id, passageFound && valueFound && dateFound && dateBound
+      ? { ...figure, verification: verifyManually(profile.company.id, figure) } : figure];
+  }));
   return { insights, droppedInsights, figures, sources: [...session.sources.values()].filter(source => sourceIds.has(source.id)) };
 }
 
