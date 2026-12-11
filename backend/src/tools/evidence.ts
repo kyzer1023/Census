@@ -207,7 +207,10 @@ export function filingMatch(text: string, claim: {
           if (!headingDates.slice(1).every((date, i) =>
             headingDateConnector.test(heading.slice(headingDates[i].end, date.start)))) return false;
           const singleDateCaption = !datedRow && headingDates.length === 1;
-          if (!singleDateCaption && headingDates.length !== rowAmounts.length) return false;
+          if (!singleDateCaption && (headingDates.length !== rowAmounts.length ||
+            rowAmounts.slice(1).some((cell, i) => !/^\s+$/.test(context.slice(rowAmounts[i].unitEnd, cell.start))))) {
+            return false;
+          }
           const pairedDate = headingDates[singleDateCaption ? 0 : rowAmounts.indexOf(local[current])];
           return pairedDate.date === asOf && headingDates.every(date => date.date && citesDate(date, start));
         }

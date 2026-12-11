@@ -241,11 +241,12 @@ test("a multi-date caption binds only to a matching value column by position", (
   ] as const) {
     assert.equal(filingMatch(filing, { passage, datePassage, value, asOf, unit: "SOL" }, [rows]).dateBound, dateBound);
   }
-  for (const shortRow of ["SOL holdings 200", "SOL holdings $100 200 300"]) {
-    const rows = ["First date Second date", shortRow];
+  for (const ambiguousRow of ["SOL holdings 200", "SOL holdings $100 200 300",
+    "SOL holdings (1) 200 -", "SOL holdings 100 N/A 200"]) {
+    const rows = ["First date Second date", ambiguousRow];
     assert.equal(filingMatch(datePassage + " " + rows.join(" "), {
-      passage: shortRow, datePassage, value: "200", asOf: "2026-09-30", unit: "SOL",
-    }, [rows]).dateBound, false);
+      passage: ambiguousRow, datePassage, value: "200", asOf: "2026-09-30", unit: "SOL",
+    }, [rows]).dateBound, false, ambiguousRow);
   }
 });
 
