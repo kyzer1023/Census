@@ -679,31 +679,34 @@ test("an exact-date SOL Strategies disagreement flags and retains both sourced h
   assert.deepEqual(check.figureIds.map(id => result.report.figures[id].display), ["441,915 SOL", "533,040 SOL", "20.62%"]);
 });
 
-test("exact-date comparisons handle the tolerance boundary and zero filing balances", async () => {
+test("exact-date comparisons describe differences on both sides of the tolerance boundary", async () => {
+  const balances = [
+    [asOf, passage, 200, 204],
+    ["2026-10-01", "On October 1, 2026, the company held 0 SOL.", 0, 0],
+    ["2026-10-02", "On October 2, 2026, the company held 0 SOL.", 0, 10],
+    ["2026-10-03", "On October 3, 2026, the company held 200 SOL.", 200, 204.008],
+    ["2026-10-04", "On October 4, 2026, the company held 200 SOL.", 200, 196.008],
+  ] as const;
   const model = new ScriptedModel((i, prior) => {
     if (i === 0) return [action("sec_fetch_document", { url: source })];
     const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
-    if (i === 1) return [
+    if (i === 1) return balances.map(([asOf, passage, value]) =>
       action("sec_extract_figure", { documentId, label: "SOL holdings", measure: "sol_holdings", unit: "SOL",
-        value: "200", asOf, passage }),
-      action("sec_extract_figure", { documentId, label: "SOL holdings", measure: "sol_holdings", unit: "SOL",
-        value: "0", asOf: "2026-10-01", passage: "On October 1, 2026, the company held 0 SOL." }),
-      action("sec_extract_figure", { documentId, label: "SOL holdings", measure: "sol_holdings", unit: "SOL",
-        value: "0", asOf: "2026-10-02", passage: "On October 2, 2026, the company held 0 SOL." }),
-    ];
-    return [action("submit_report", { insights: ["f1", "f2", "f3"].map(figureId => ({
-      claim: "The issuer reported {" + figureId + "}.", measure: "sol_holdings", figureIds: [figureId], period: { kind: "current" },
-    })) })];
+        value: String(value), asOf, passage }));
+    return [action("submit_report", { insights: balances.map((_, index) => {
+      const figureId = "f" + (index + 1);
+      return { claim: "The issuer reported {" + figureId + "}.", measure: "sol_holdings",
+        figureIds: [figureId], period: { kind: "current" } };
+    }) })];
   });
   const upstream = otherFetch();
   const result = await runAgent({ config, profile: { company: { ...other.company, secCik: "123" } }, model, trigger: "on_demand",
     services: createServices(config, { now: () => now, fetch: (input, init) => {
       const url = String(input);
-      if (url === source) return Promise.resolve(new Response("<p>" + passage + "</p>" +
-        "<p>On October 1, 2026, the company held 0 SOL.</p><p>On October 2, 2026, the company held 0 SOL.</p>"));
+      if (url === source) return Promise.resolve(new Response(balances.map(([, passage]) => "<p>" + passage + "</p>").join("")));
       if (url.endsWith("/transaction_history")) return Promise.resolve(Response.json({
-        transactions: [[asOf, 204], ["2026-10-01", 0], ["2026-10-02", 10]].map(([date, holding_balance]) =>
-          ({ date: Date.parse(String(date)), coin_id: "solana", holding_balance })),
+        transactions: balances.map(([date, , , holding_balance]) =>
+          ({ date: Date.parse(date), coin_id: "solana", holding_balance })),
       }));
       return upstream(input, init);
     } }) });
@@ -713,9 +716,12 @@ test("exact-date comparisons handle the tolerance boundary and zero filing balan
   assert.deepEqual(rows.map(row => [row?.outcome, row?.match, row?.reason, Boolean(row?.differenceFigureId)]), [
     ["pass", "within_tolerance", undefined, true], ["pass", "exact", undefined, false],
     ["unavailable", undefined, "zero_reference", false],
+    ["flag", "beyond_tolerance", undefined, true], ["pass", "within_tolerance", undefined, true],
   ]);
   assert.match(comparisons[0]?.summary ?? "", /differs by 2%, within the 2% provisional tolerance/);
   assert.match(comparisons[1]?.summary ?? "", /matches exactly/);
+  assert.match(comparisons[3]?.summary ?? "", /differs by 2\.004%, beyond the 2% provisional tolerance/);
+  assert.match(comparisons[4]?.summary ?? "", /differs by 1\.996%, within the 2% provisional tolerance/);
 });
 
 test("publication rejects swapped filing cells, a wrong period, and values outside the cited row", async () => {

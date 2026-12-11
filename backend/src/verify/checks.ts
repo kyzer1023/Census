@@ -317,13 +317,24 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
       return [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate +
         ") corroboration was unavailable because " + why];
     });
-    const toleranceDisplay = display(tolerance, "fraction");
+    const tolerancePercent = serialize({ numerator: tolerance.numerator * 100n, denominator: tolerance.denominator }).value;
+    const toleranceDisplay = tolerancePercent + "%";
+    const minimumPlaces = Math.max(2, tolerancePercent.split(".")[1]?.length ?? 0);
     const matches = comparisons.flatMap(row => {
       if (!row.match) return [];
       const balance = "The CoinGecko balance for " + row.filingDate;
       if (row.match === "exact") return [balance + " matches exactly."];
-      const difference = row.differenceFigureId && session.figures.get(row.differenceFigureId);
-      const gap = difference ? " by " + difference.display.replace(/^-/, "") : "";
+      const difference = row.differenceFigureId && session.values.get(row.differenceFigureId);
+      let gap = "";
+      if (difference) {
+        const { numerator, denominator } = difference;
+        const magnitude = numerator < 0n ? -numerator : numerator;
+        const delta = magnitude * tolerance.denominator - tolerance.numerator * denominator;
+        const distance = (delta < 0n ? -delta : delta) * 100n;
+        let places = minimumPlaces;
+        while (distance && 2n * distance * 10n ** BigInt(places) <= denominator * tolerance.denominator) places++;
+        gap = " by " + display({ numerator: magnitude, denominator }, "fraction", places);
+      }
       return row.match === "within_tolerance" ?
         [balance + " differs" + gap + ", within the " + toleranceDisplay + " provisional tolerance."] :
         [balance + " differs" + gap + ", beyond the " + toleranceDisplay + " provisional tolerance. " +

@@ -63,9 +63,11 @@ function rounded(value: Rational, minimumPlaces: number, ratio = false): string 
   return whole + "." + fraction.padEnd(2 - exponent, "0");
 }
 
-export function display(value: Rational, unit: string): string {
-  if (unit === "fraction") return rounded(rational(value.numerator * 100n, value.denominator), 2, true) + "%";
-  if (unit === "percent") return rounded(value, 2, true) + "%";
+export function display(value: Rational, unit: string, minimumPercentPlaces = 2): string {
+  if (unit === "fraction") {
+    return rounded(rational(value.numerator * 100n, value.denominator), minimumPercentPlaces, true) + "%";
+  }
+  if (unit === "percent") return rounded(value, minimumPercentPlaces, true) + "%";
   if (unit === "index") {
     const [whole, fraction = ""] = rounded(value, 2, true).split(".");
     return whole + "." + fraction.padEnd(2, "0");
