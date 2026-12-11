@@ -119,6 +119,7 @@ export interface PoolIdentity {
   lastUpdateEpoch: number;
   currentEpoch: number | null;
   epochStatus: "current" | "lagging" | "unavailable";
+  epochInfoSlot?: number | null;
   slot: number;
   programId: string;
   validatorList: string;

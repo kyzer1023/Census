@@ -92,6 +92,7 @@ test("decodes the pool and ranks validators using active plus transient lamports
   assert.equal(data.lastUpdateEpoch, 999);
   assert.equal(data.currentEpoch, 999);
   assert.equal(data.epochStatus, "current");
+  assert.equal(data.epochInfoSlot, 1235);
   assert.equal(data.slot, 1234);
   assert.equal(data.validatorStakeLamports, "50000000000");
   assert.equal(data.reserveLamports, 10_000_000_000);
@@ -108,6 +109,26 @@ test("decodes the pool and ranks validators using active plus transient lamports
   assert.deepEqual(data.topValidators.map(({ stakeSol }) => stakeSol), [12, 10, 9, 5, 5, 4, 1, 1, 1, 1]);
   assert.equal(data.topValidators[0].share, 0.24);
   assert.ok(data.topValidators[0].explorerUrl.endsWith(data.topValidators[0].voteAccount));
+});
+
+test("a rejected epoch minimum falls back to the RPC's finalized epoch and preserves its separate slot", async () => {
+  const config = parseConfig({});
+  const fetch = solanaFetch();
+  const sources = createServices(config, { fetch: async (input, init) => {
+    const { method, params } = JSON.parse(String(init?.body));
+    if (method !== "getEpochInfo") return fetch(input, init);
+    if (params[0].minContextSlot !== undefined) {
+      return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32016, message: "Minimum context slot not reached" } });
+    }
+    assert.deepEqual(params, [{ commitment: "finalized" }]);
+    return Response.json({ jsonrpc: "2.0", id: 1, result: { absoluteSlot: 1231, epoch: 999 } });
+  } });
+  const result = await sources.pool(pool);
+  assert.equal(result.status, "ok");
+  assert.equal(result.data.epochStatus, "current");
+  assert.equal(result.data.currentEpoch, 999);
+  assert.equal(result.data.epochInfoSlot, 1231);
+  assert.equal(result.data.slot, 1234);
 });
 
 test("reads the reserve balance when updated validator stake exceeds the recorded pool total", async () => {

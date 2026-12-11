@@ -12,6 +12,14 @@ const stakeProgramId = "Stake11111111111111111111111111111111111111";
 const lamportsPerSol = 1_000_000_000;
 const explorer = "https://solana.fm/address/";
 
+class RpcError extends SourceError {
+  readonly rpcCode: unknown;
+  constructor(rpcCode: unknown) {
+    super(rpcCode === 429 ? "rate_limited" : "http_error");
+    this.rpcCode = rpcCode;
+  }
+}
+
 function accountBytes(account: unknown, programId: string): Buffer {
   if (!isRecord(account) || account.owner !== programId || !Array.isArray(account.data)) {
     throw new SourceError("invalid_response");
@@ -79,7 +87,7 @@ export async function readStakePool(
       throw new SourceError("invalid_response");
     }
     if (isRecord(payload.error)) {
-      throw new SourceError(payload.error.code === 429 ? "rate_limited" : "http_error");
+      throw new RpcError(payload.error.code);
     }
     return payload.result;
   };
@@ -162,13 +170,22 @@ export async function readStakePool(
 
   const { slot, lastUpdateEpoch } = reading.data;
   const epochInfo = await readLive(async (signal) => {
-    const result = await rpc("getEpochInfo", [{ commitment: "finalized", minContextSlot: slot }], signal);
+    let minimum = slot;
+    let result: unknown;
+    try {
+      result = await rpc("getEpochInfo", [{ commitment: "finalized", minContextSlot: slot }], signal);
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.rpcCode !== -32016) throw error;
+      minimum = 0;
+      result = await rpc("getEpochInfo", [{ commitment: "finalized" }], signal);
+    }
     if (!isRecord(result) || typeof result.epoch !== "number" || !Number.isSafeInteger(result.epoch) ||
       result.epoch < lastUpdateEpoch || typeof result.absoluteSlot !== "number" ||
-      !Number.isSafeInteger(result.absoluteSlot) || result.absoluteSlot < slot) throw new SourceError("invalid_response");
-    return result.epoch;
+      !Number.isSafeInteger(result.absoluteSlot) || result.absoluteSlot < minimum) throw new SourceError("invalid_response");
+    return { epoch: result.epoch, slot: result.absoluteSlot };
   }, deps);
-  const currentEpoch = epochInfo.status === "ok" ? epochInfo.data : null;
+  const currentEpoch = epochInfo.status === "ok" ? epochInfo.data.epoch : null;
+  const epochInfoSlot = epochInfo.status === "ok" ? epochInfo.data.slot : null;
   const epochStatus = currentEpoch === null ? "unavailable" : currentEpoch > lastUpdateEpoch ? "lagging" : "current";
-  return { ...reading, data: { ...reading.data, currentEpoch, epochStatus } } as const;
+  return { ...reading, data: { ...reading.data, currentEpoch, epochStatus, epochInfoSlot } } as const;
 }

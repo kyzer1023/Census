@@ -458,6 +458,7 @@
                 "lastUpdateEpoch": 1110,
                 "currentEpoch": null,
                 "epochStatus": "unavailable",
+                "epochInfoSlot": null,
                 "slot": 479918699,
                 "programId": "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY",
                 "validatorList": "6rVhWZ2JnWd8L7Ar7mJTSBAvDSixpuNSiLYrMMnyDm3d",

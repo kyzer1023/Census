@@ -227,6 +227,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         const account = {
           poolAddress: pool.poolAddress, mint: pool.poolMint, epoch: pool.lastUpdateEpoch,
           lastUpdateEpoch: pool.lastUpdateEpoch, currentEpoch: pool.currentEpoch, epochStatus: pool.epochStatus,
+          epochInfoSlot: pool.epochInfoSlot,
           slot: pool.slot, programId: pool.programId, validatorList: pool.validatorListAddress,
           reserveStake: pool.reserveStakeAddress, validatorStakeLamports: pool.validatorStakeLamports,
           reserveLamports: pool.reserveLamports, readAt: result.fetchedAt,
