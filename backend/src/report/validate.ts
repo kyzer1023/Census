@@ -103,7 +103,7 @@ function isCall(value: unknown): value is InsightReport["toolCalls"][number] {
   return isRecord(value) && text(value.id) && text(value.function) && tool(value.tool) &&
     member(value.initiator, ["agent", "runtime"]) && isRecord(value.arguments) &&
     isInstant(value.startedAt) && isInstant(value.finishedAt) && listing(value.figureIds, id) &&
-    (value.status === "unavailable" ? toolError(value.error) : member(value.status, ["ok", "invalid"]));
+    (value.status === "unavailable" ? toolError(value.error) : member(value.status, ["ok", "unsupported", "invalid"]));
 }
 
 export function isReport(value: unknown): value is InsightReport {

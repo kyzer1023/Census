@@ -159,7 +159,7 @@ export interface ToolCallRecord {
   tool: ToolId;
   initiator: "agent" | "runtime";
   arguments: Record<string, unknown>;
-  status: "ok" | "unavailable" | "invalid";
+  status: "ok" | "unavailable" | "unsupported" | "invalid";
   startedAt: IsoDateTime;
   finishedAt: IsoDateTime;
   figureIds: FigureId[];

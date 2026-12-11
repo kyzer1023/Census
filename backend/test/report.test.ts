@@ -221,7 +221,7 @@ const now = Date.parse("2026-12-10T10:00:00Z");
 function otherFetch(balance = 200): typeof fetch {
   return async (input) => {
     const url = String(input);
-    if (url.includes("company_tickers")) return Response.json({ 0: { cik_str: 123, ticker: "SAMPLE" } });
+    if (url.includes("company_tickers")) return Response.json({ 0: { cik_str: 123, ticker: "SAMPLE", title: "Sample Treasury" } });
     if (url.includes("/submissions/")) return Response.json({ filings: { recent: {
       accessionNumber: ["0000000123-26-000012"], filingDate: ["2026-11-12"], reportDate: [asOf],
       form: ["8-K"], primaryDocument: ["sample.htm"],

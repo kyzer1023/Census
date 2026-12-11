@@ -11,6 +11,46 @@ import { replayRecordings } from "../scripts/recordings.ts";
 const config = parseConfig({});
 const replay = replayRecordings(config.solanaRpcUrl);
 
+test("SEC companies require issuer identity even when another issuer has the directory ticker", async () => {
+  const requested: string[] = [];
+  const services = createServices(config, { fetch: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/company_tickers.json")) return Response.json({
+      0: { ticker: "HODL", cik_str: 1838028, title: "VanEck Bitcoin ETF" },
+      1: { ticker: "STKE", cik_str: 1846839, title: "SOL Strategies Inc." },
+      2: { ticker: "BTC", cik_str: 2015034, title: "Grayscale Bitcoin Mini Trust ETF" },
+      3: { ticker: "SKYA", cik_str: 1737995, title: "SkyAI, Inc." },
+    });
+    requested.push(url.pathname);
+    return Response.json({ filings: { recent: {
+      accessionNumber: [], filingDate: [], reportDate: [], form: [], primaryDocument: [],
+    } } });
+  } });
+  const company = (name: string, ticker: string) =>
+    createToolSession({ company: { id: ticker.toLowerCase(), name, ticker } }, services, () => false);
+  const strategies = company("SOL Strategies", "HODL");
+  for (const ticker of ["HODL", "STKE"]) {
+    const listing = await strategies.call("sec_list_filings", { ticker }, "agent");
+    assert.equal(listing.status, "ok");
+    assert.deepEqual(listing.data, { cik: "1846839", ticker: "STKE", filings: [] });
+  }
+  assert.equal((await strategies.call("sec_list_filings", { cik: "1838028" }, "agent")).status, "invalid");
+  assert.equal((await strategies.call("sec_fetch_document", {
+    url: "https://www.sec.gov/Archives/edgar/data/1838028/000183802826000012/test.htm",
+  }, "agent")).status, "invalid");
+  const sky = company("SkyAI Inc (formerly Sharps Technology)", "SKYA");
+  assert.equal((await sky.call("sec_list_filings", {}, "agent")).status, "ok");
+  for (const [name, ticker] of [["Phoenix Group PLC", "PHX"], ["Brooker Group", "BTC"]]) {
+    const session = company(name, ticker);
+    assert.deepEqual(await session.call("sec_list_filings", { ticker }, "agent"), {
+      status: "unsupported", message: "No SEC registrant for this company.",
+    });
+    assert.equal(session.toolCalls[0].status, "unsupported");
+    assert.equal(session.unavailable.size, 0);
+  }
+  assert.deepEqual(requested, ["/submissions/CIK0001846839.json", "/submissions/CIK0001737995.json"]);
+});
+
 test("filing evidence rejects passages that clip a number and accepts full numeric tokens", () => {
   const datePassage = "As of September 30, 2026";
   const claim = { asOf: "2026-09-30", datePassage };

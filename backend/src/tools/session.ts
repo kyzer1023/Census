@@ -16,13 +16,14 @@ import { filingMatch } from "./evidence.ts";
 import type { FilingMatch } from "./evidence.ts";
 import { acceptsShape, functions, toolMeasures } from "./schema.ts";
 import type { ReadFunction } from "./schema.ts";
-import { accessionPattern, cikPattern, findPassages, isDate, secDocumentUrl, tickerPattern } from "./sec.ts";
+import { accessionPattern, cikPattern, findPassages, findRegistrant, isDate, secDocumentUrl, tickerPattern } from "./sec.ts";
 import type { SecDocument } from "./sec.ts";
 import type { Services } from "./services.ts";
 
 type ToolResult =
   | { status: "ok"; figures: Figure[]; data: unknown }
   | { status: "unavailable"; error: UnavailableTool["error"]; tool: UnavailableTool["tool"] }
+  | { status: "unsupported"; message: string }
   | { status: "invalid"; message: string };
 
 type Proof =
@@ -37,6 +38,7 @@ type ReadContext = { trace: ToolCallRecord; figures: Figure[] };
 type ReadFailure = Extract<ToolResult, { status: "invalid" | "unavailable" }>;
 
 const invalid = { status: "invalid", message: "Invalid arguments or missing input figures." } as const;
+const unsupported = { status: "unsupported", message: "No SEC registrant for this company." } as const;
 const validText = (v: unknown, max = 180): v is string =>
   typeof v === "string" && Boolean(v.trim()) && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
 const isMeasure = (v: unknown, allowed: readonly MeasureId[]): v is MeasureId => allowed.some(measure => measure === v);
@@ -51,7 +53,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
   const sources = new Map<string, SourceLink>();
   const toolCalls: ToolCallRecord[] = [];
   const unavailable = new Map<string, UnavailableTool>();
-  let secCik = profile.company.secCik;
+  let registrant = profile.company.secCik ? { cik: profile.company.secCik, ticker: profile.company.ticker } : undefined;
   const companyEntity = profile.company.coingeckoEntityId;
   const now = () => new Date(services.now()).toISOString();
 
@@ -82,6 +84,14 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
     return { status: "unavailable", tool, error: result.error };
   }
 
+  async function resolveRegistrant(context: ReadContext) {
+    if (registrant) return registrant;
+    const list = read(context, await services.sec.tickers());
+    if (!Array.isArray(list)) return list;
+    registrant = findRegistrant(list, profile.company);
+    return registrant ?? unsupported;
+  }
+
   function apiInput(
     context: ReadContext, fields: Metadata, value: number,
     timing: Pick<InputFigure, "measuredAt" | "publishedAt" | "sourceKind">,
@@ -104,28 +114,29 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         if (cik !== undefined && (typeof cik !== "string" || !cikPattern.test(cik) || Number(cik) === 0)) return invalid;
         if (forms !== undefined && (!Array.isArray(forms) || forms.length > 12 || !forms.every(v => validText(v, 20)))) return invalid;
         if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 40) return invalid;
-        if (ticker && ticker.toUpperCase() !== profile.company.ticker.toUpperCase()) return invalid;
-        let requested = typeof cik === "string" ? String(Number(cik)) : secCik;
-        if (!secCik) {
-          const list = read(context, await services.sec.tickers());
-          if (!(list instanceof Map)) return list;
-          secCik = list.get(profile.company.ticker.toUpperCase());
-          requested ??= secCik;
-        }
-        if (!requested || requested !== secCik) return invalid;
-        const filings = read(context, await services.sec.filings(requested));
+        const issuer = await resolveRegistrant(context);
+        if ("status" in issuer) return issuer;
+        if (ticker && ![issuer.ticker, profile.company.ticker.toUpperCase()].includes(ticker.toUpperCase())) return invalid;
+        if (cik !== undefined && String(Number(cik)) !== issuer.cik) return invalid;
+        const filings = read(context, await services.sec.filings(issuer.cik));
         if (!Array.isArray(filings)) return filings;
-        return { cik: requested, filings: filings.filter(row => !forms || forms.includes(row.form)).slice(0, limit) };
+        return { cik: issuer.cik, ticker: issuer.ticker, filings: filings.filter(row => !forms || forms.includes(row.form)).slice(0, limit) };
       }
       case "sec_filing_documents": {
         const { cik, accession } = a;
-        if (typeof cik !== "string" || !cikPattern.test(cik) || String(Number(cik)) !== secCik ||
+        if (typeof cik !== "string" || !cikPattern.test(cik) ||
           typeof accession !== "string" || !accessionPattern.test(accession)) return invalid;
-        return read(context, await services.sec.documents(secCik + "/" + accession.replaceAll("-", "")));
+        const issuer = await resolveRegistrant(context);
+        if ("status" in issuer) return issuer;
+        if (String(Number(cik)) !== issuer.cik) return invalid;
+        return read(context, await services.sec.documents(issuer.cik + "/" + accession.replaceAll("-", "")));
       }
       case "sec_fetch_document": {
         const parsed = typeof a.url === "string" && secDocumentUrl(a.url);
-        if (!parsed || parsed.cik !== secCik) return invalid;
+        if (!parsed) return invalid;
+        const issuer = await resolveRegistrant(context);
+        if ("status" in issuer) return issuer;
+        if (parsed.cik !== issuer.cik) return invalid;
         const result = read(context, await services.sec.document(parsed.url));
         if ("status" in result) return result;
         documents.set(result.documentId, result);
@@ -137,7 +148,9 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         if (typeof documentId !== "string" || !validText(query, 160) || typeof maxResults !== "number" ||
           !Number.isInteger(maxResults) || maxResults < 1 || maxResults > 10) return invalid;
         const document = documents.get(documentId);
-        return document ? findPassages(document.text, query, maxResults) : invalid;
+        if (document) return findPassages(document.text, query, maxResults);
+        const issuer = await resolveRegistrant(context);
+        return "status" in issuer ? issuer : invalid;
       }
       case "sec_extract_figure": {
         const { documentId, label, measure, unit, value, asOf, passage, datePassage, reportedBy } = a;
@@ -146,7 +159,10 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           (datePassage !== undefined && !validText(datePassage, 800)) ||
           (reportedBy !== undefined && reportedBy !== profile.company.ticker)) return invalid;
         const document = documents.get(documentId);
-        if (!document) return invalid;
+        if (!document) {
+          const issuer = await resolveRegistrant(context);
+          return "status" in issuer ? issuer : invalid;
+        }
         try { decimal(value); } catch { return invalid; }
         const match = filingMatch(document.text, { value, asOf, passage, datePassage, measure }, document.tables);
         const source = { id: documentId, url: document.url, title: document.title, publisher: "SEC EDGAR" };
@@ -266,6 +282,10 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
     try {
       const data = safe ? await execute(name, args, context) : invalid;
       if (isRecord(data) && data.status === "invalid") return invalid;
+      if (isRecord(data) && data.status === "unsupported") {
+        trace.status = "unsupported";
+        return unsupported;
+      }
       if (isRecord(data) && data.status === "unavailable") {
         const outage = unavailable.get(trace.tool);
         if (outage) {
