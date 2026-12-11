@@ -145,10 +145,12 @@ test("filing dates follow the full sentence or row when a citation clips a date-
   }
 });
 
-test("filing evidence pairs respectively lists in either order", () => {
+test("filing evidence pairs date and value lists in either order", () => {
   for (const sentence of [
     "100 SOL and 200 SOL as of June 30, 2026 and September 30, 2026, respectively.",
     "As of June 30, 2026 and September 30, 2026, holdings were 100 SOL and 200 SOL, respectively.",
+    "100 SOL and 200 SOL as of June 30, 2026 and September 30, 2026.",
+    "June 30, 2026 and September 30, 2026: 100 SOL and 200 SOL.",
   ]) {
     for (const [value, asOf, binds] of [
       ["100", "2026-06-30", true], ["200", "2026-09-30", true], ["100", "2026-09-30", false], ["200", "2026-06-30", false],

@@ -149,7 +149,11 @@ export function filingMatch(text: string, claim: {
     };
     if (dates.length === 1) return dateMatches(dates[0]);
     if (dates.length > 1) {
-      if (local.length === dates.length && /\brespectively\b/i.test(context)) return dates[current].date === asOf;
+      if (local.length === dates.length) {
+        if (/\brespectively\b/i.test(context)) return dates[current].date === asOf;
+        const grouped = local[local.length - 1].end < dates[0].start || dates[dates.length - 1].end < local[0].start;
+        if (grouped) return dateMatches(dates[current]);
+      }
       const value = local[current];
       const linked = dates.filter(date =>
         (value.unitEnd <= date.start && followingDate.test(context.slice(value.unitEnd, date.start))) ||
