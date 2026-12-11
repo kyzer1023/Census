@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: census
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://codex.dexai.link/v1
+      - key: LLM_MODEL
+        value: gpt-6.2-sol
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_HTTP_HEADERS
+        sync: false

@@ -1,0 +1,279 @@
+import { decimal, display, serialize } from "../calc/rational.ts";
+import type { Rational } from "../calc/rational.ts";
+import { evaluate } from "../calc/expression.ts";
+import type { CompanyProfile } from "../companies/profiles.ts";
+import type {
+  Figure, DerivedFigure, InputFigure, MeasureId, Unit, ToolCallRecord, UnavailableTool,
+} from "../report/types.ts";
+import { units } from "../report/types.ts";
+import type { LiveSource } from "./live.ts";
+import type { SourceLink } from "../report/types.ts";
+import { isRecord } from "../tools/live.ts";
+import { isPublicKey } from "../tools/solana-addresses.ts";
+import { coinGeckoAttribution, entityIdPattern, solPriceUrl, treasuryUrl } from "./coingecko.ts";
+import { filingMatch } from "./evidence.ts";
+import type { FilingMatch } from "./evidence.ts";
+import { acceptsShape, functions, toolMeasures } from "./schema.ts";
+import type { ReadFunction } from "./schema.ts";
+import { accessionPattern, cikPattern, findPassages, isDate, secDocumentUrl, tickerPattern } from "./sec.ts";
+import type { SecDocument } from "./sec.ts";
+import type { Services } from "./services.ts";
+
+type ToolResult =
+  | { status: "ok"; figures: Figure[]; data: unknown }
+  | { status: "unavailable"; error: UnavailableTool["error"]; tool: UnavailableTool["tool"] }
+  | { status: "invalid"; message: string };
+
+type Proof =
+  | { kind: "filing"; match: FilingMatch }
+  | { kind: "record"; value: string }
+  | { kind: "pool"; value: string; account: { poolAddress: string; mint: string; epoch: number; readAt: string } };
+
+type Input = Omit<InputFigure, "id" | "tool" | "callId" | "exact" | "display" | "verification">;
+type Metadata = { label: string; measure: MeasureId; unit: Unit };
+type EvidenceSource = Omit<InputFigure["source"], "sourceId" | "url">;
+type ReadContext = { trace: ToolCallRecord; figures: Figure[] };
+type ReadFailure = Extract<ToolResult, { status: "invalid" | "unavailable" }>;
+
+const invalid = { status: "invalid", message: "Invalid arguments or missing input figures." } as const;
+const validText = (v: unknown, max = 180): v is string =>
+  typeof v === "string" && Boolean(v.trim()) && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
+const isMeasure = (v: unknown, allowed: readonly MeasureId[]): v is MeasureId => allowed.some(measure => measure === v);
+const isUnit = (v: unknown): v is Unit => units.some((unit) => unit === v);
+const entry = (label: string, measure: MeasureId, unit: Unit): Metadata => ({ label, measure, unit });
+
+export function createToolSession(profile: CompanyProfile, services: Services, containsSecret: (value: unknown) => boolean) {
+  const documents = new Map<string, SecDocument>();
+  const figures = new Map<string, Figure>();
+  const values = new Map<string, Rational>();
+  const proofs = new Map<string, Proof>();
+  const sources = new Map<string, SourceLink>();
+  const toolCalls: ToolCallRecord[] = [];
+  const unavailable = new Map<string, UnavailableTool>();
+  let secCik = profile.company.secCik;
+  const companyEntity = profile.company.coingeckoEntityId;
+  const now = () => new Date(services.now()).toISOString();
+
+  function base(context: ReadContext, data: Metadata, value: Rational) {
+    const { trace } = context;
+    const id = "f" + (figures.size + 1);
+    values.set(id, value);
+    return {
+      ...data, ...serialize(value), id, tool: trace.tool, callId: trace.id, display: display(value, data.unit),
+      verification: { status: "unverified" } as const,
+    };
+  }
+
+  function addInput(context: ReadContext, input: Input, source: SourceLink, proof: Proof) {
+    const { label, measure, unit } = input;
+    const figure: InputFigure = { ...input, ...base(context, { label, measure, unit }, decimal(input.value)) };
+    sources.set(source.id, source);
+    figures.set(figure.id, figure);
+    proofs.set(figure.id, proof);
+    context.figures.push(figure);
+    return figure;
+  }
+
+  function read<T>(context: ReadContext, result: LiveSource<T>): T | ReadFailure {
+    if (result.status === "ok") return result.data;
+    const { tool } = context.trace;
+    unavailable.set(tool, { tool, error: result.error, at: result.checkedAt });
+    return { status: "unavailable", tool, error: result.error };
+  }
+
+  function apiInput(
+    context: ReadContext, fields: Metadata, value: number,
+    timing: Pick<InputFigure, "measuredAt" | "publishedAt" | "sourceKind">,
+    link: SourceLink, record: EvidenceSource = {},
+    pool?: Extract<Proof, { kind: "pool" }>["account"],
+  ) {
+    const raw = String(value);
+    return addInput(context, {
+      kind: "input", ...fields, ...timing, value: raw,
+      source: { ...record, sourceId: link.id, url: link.url },
+      ...(pool ? { scope: "pool_wide" } : { attribution: coinGeckoAttribution }),
+    }, link, pool ? { kind: "pool", value: raw, account: pool } : { kind: "record", value: raw });
+  }
+
+  async function execute(name: ReadFunction, a: Record<string, unknown>, context: ReadContext): Promise<unknown> {
+    switch (name) {
+      case "sec_list_filings": {
+        const { ticker, cik, forms, limit = 12 } = a;
+        if (ticker !== undefined && (typeof ticker !== "string" || !tickerPattern.test(ticker))) return invalid;
+        if (cik !== undefined && (typeof cik !== "string" || !cikPattern.test(cik) || Number(cik) === 0)) return invalid;
+        if (forms !== undefined && (!Array.isArray(forms) || forms.length > 12 || !forms.every(v => validText(v, 20)))) return invalid;
+        if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 40) return invalid;
+        if (ticker && ticker.toUpperCase() !== profile.company.ticker.toUpperCase()) return invalid;
+        let requested = typeof cik === "string" ? String(Number(cik)) : secCik;
+        if (!secCik) {
+          const list = read(context, await services.sec.tickers());
+          if (!(list instanceof Map)) return list;
+          secCik = list.get(profile.company.ticker.toUpperCase());
+          requested ??= secCik;
+        }
+        if (!requested || requested !== secCik) return invalid;
+        const filings = read(context, await services.sec.filings(requested));
+        if (!Array.isArray(filings)) return filings;
+        return { cik: requested, filings: filings.filter(row => !forms || forms.includes(row.form)).slice(0, limit) };
+      }
+      case "sec_filing_documents": {
+        const { cik, accession } = a;
+        if (typeof cik !== "string" || !cikPattern.test(cik) || String(Number(cik)) !== secCik ||
+          typeof accession !== "string" || !accessionPattern.test(accession)) return invalid;
+        return read(context, await services.sec.documents(secCik + "/" + accession.replaceAll("-", "")));
+      }
+      case "sec_fetch_document": {
+        const parsed = typeof a.url === "string" && secDocumentUrl(a.url);
+        if (!parsed || parsed.cik !== secCik) return invalid;
+        const result = read(context, await services.sec.document(parsed.url));
+        if ("status" in result) return result;
+        documents.set(result.documentId, result);
+        const { text, ...document } = result;
+        return { ...document, textLength: text.length, preview: text.slice(0, 500) };
+      }
+      case "sec_find_passages": {
+        const { documentId, query, maxResults = 4 } = a;
+        if (typeof documentId !== "string" || !validText(query, 160) || typeof maxResults !== "number" ||
+          !Number.isInteger(maxResults) || maxResults < 1 || maxResults > 10) return invalid;
+        const document = documents.get(documentId);
+        return document ? findPassages(document.text, query, maxResults) : invalid;
+      }
+      case "sec_extract_figure": {
+        const { documentId, label, measure, unit, value, asOf, passage, datePassage, reportedBy } = a;
+        if (typeof documentId !== "string" || !validText(label) || !isMeasure(measure, toolMeasures.sec_filing) || !isUnit(unit) ||
+          !validText(value, 100) || !isDate(asOf) || !validText(passage, 1200) ||
+          (datePassage !== undefined && !validText(datePassage, 800)) ||
+          (reportedBy !== undefined && reportedBy !== profile.company.ticker)) return invalid;
+        const document = documents.get(documentId);
+        if (!document) return invalid;
+        try { decimal(value); } catch { return invalid; }
+        const match = filingMatch(document.text, { value, asOf, passage, datePassage });
+        const source = { id: documentId, url: document.url, title: document.title, publisher: "SEC EDGAR" };
+        const reporter = measure === "net_sol_per_share_constant_price" ? profile.company.ticker : reportedBy;
+        addInput(context, {
+          kind: "input", label, measure, unit, value, measuredAt: asOf, publishedAt: document.filingDate,
+          sourceKind: "filing", source: { sourceId: documentId, url: document.url, passage, datePassage },
+          reportedBy: typeof reporter === "string" ? reporter : undefined,
+        }, source, { kind: "filing", match });
+        return match;
+      }
+      case "coingecko_sol_price": {
+        const result = await services.gecko.price();
+        if (result.status !== "ok") return read(context, result);
+        apiInput(context, entry("CoinGecko SOL/USD quote", "sol_usd_price", "USD_per_SOL"), result.data.usd, {
+          measuredAt: result.data.quotedAt, publishedAt: result.fetchedAt, sourceKind: "coingecko_price",
+        }, { id: "cg-sol-quote", url: solPriceUrl, title: "CoinGecko SOL price", publisher: "CoinGecko" });
+        return result.data;
+      }
+      case "coingecko_treasury":
+      case "coingecko_holdings_history": {
+        const { entityId, asOf } = a;
+        if (typeof entityId !== "string" || !entityIdPattern.test(entityId) || entityId !== companyEntity ||
+          (asOf !== undefined && !isDate(asOf))) return invalid;
+        const link = { id: "cg-treasury-" + entityId, url: treasuryUrl, title: "CoinGecko SOL treasury", publisher: "CoinGecko" };
+        if (name === "coingecko_treasury") {
+          const result = await services.gecko.treasury(entityId);
+          if (result.status !== "ok") return read(context, result);
+          const history = await services.gecko.history(entityId);
+          if (history.status !== "ok") return read(context, history);
+          const latest = history.data[0];
+          if (!latest || latest.holdings !== result.data.holdings) return { recordDate: null };
+          const timing = { measuredAt: latest.date, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury" } as const;
+          const record = { recordDate: latest.date };
+          apiInput(context, entry("CoinGecko reported SOL", "sol_holdings", "SOL"), result.data.holdings, timing, link, record);
+          if (result.data.solPerShare !== null) {
+            apiInput(context, entry("CoinGecko reported SOL per share", "coingecko_sol_per_share", "SOL_per_share"),
+              result.data.solPerShare, timing, link, record);
+          }
+          return record;
+        }
+
+        const result = await services.gecko.history(entityId);
+        if (result.status !== "ok") return read(context, result);
+        const record = result.data.find(row => !asOf || row.date <= asOf);
+        if (!record) return { recordDate: null };
+        apiInput(context, entry("CoinGecko reported SOL balance", "sol_holdings", "SOL"), record.holdings, {
+          measuredAt: record.date, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury",
+        }, link, { recordDate: record.date });
+        return { recordDate: record.date };
+      }
+      case "solana_stake_pool": {
+        const { poolAddress } = a;
+        if (typeof poolAddress !== "string" || poolAddress !== profile.stakePool?.address || !isPublicKey(poolAddress)) return invalid;
+        const result = await services.pool(poolAddress);
+        if (result.status !== "ok") return read(context, result);
+        const pool = result.data;
+        const account = { poolAddress, mint: pool.poolMint, epoch: pool.lastUpdateEpoch, readAt: result.fetchedAt };
+        const link = { id: "pool-" + poolAddress, title: "Solana stake pool account", publisher: "Solana", url: pool.links.pool };
+        const timing = { measuredAt: result.fetchedAt, publishedAt: result.fetchedAt, sourceKind: "onchain" } as const;
+        const readings = [
+          [entry("Pool total SOL", "pool_total_sol", "SOL"), pool.totalPoolSol],
+          [entry("Pool validator count", "pool_validator_count", "count"), pool.validatorCount],
+          [entry("Top validator share", "pool_validator_concentration", "fraction"), pool.concentration.topValidatorShare],
+          [entry("Top five validators' share", "pool_validator_concentration", "fraction"), pool.concentration.top5Share],
+          [entry("Validator concentration (HHI)", "pool_validator_concentration", "fraction"), pool.concentration.hhi],
+        ] as const;
+        for (const [fields, value] of readings) apiInput(context, fields, value, timing, link, {}, account);
+        return account;
+      }
+      case "calculate": {
+        const { label, measure, unit, expression, inputs } = a;
+        if (!validText(label) || !isMeasure(measure, toolMeasures.calculation) ||
+          !isUnit(unit) || !validText(expression, 300) || !isRecord(inputs)) return invalid;
+        const bindings = Object.entries(inputs);
+        if (!bindings.length || bindings.length > 24) return invalid;
+        const operands = new Map<string, Rational>();
+        const references = [];
+        for (const [name, id] of bindings) {
+          if (typeof id !== "string" || !/^[a-z_][a-z0-9_]*$/i.test(name)) return invalid;
+          const figure = values.get(id);
+          if (!figure) return invalid;
+          operands.set(name, figure);
+          references.push({ name, figureId: id });
+        }
+        let value: Rational;
+        try { value = evaluate(expression, operands); } catch { return invalid; }
+        const result: DerivedFigure = {
+          ...base(context, { label, measure, unit }, value), kind: "derived", formula: expression, inputs: references,
+        };
+        figures.set(result.id, result);
+        context.figures.push(result);
+        return null;
+      }
+    }
+  }
+
+  async function call(name: ReadFunction, args: unknown, initiator: ToolCallRecord["initiator"]): Promise<ToolResult> {
+    const tool = functions[name].toolId;
+    if (!tool) return invalid;
+    const safe = acceptsShape(name, args) && !containsSecret(args);
+    const trace: ToolCallRecord = {
+      id: "call-" + (toolCalls.length + 1), function: name, tool, initiator,
+      arguments: safe ? args : {}, status: "invalid", startedAt: now(), finishedAt: "", figureIds: [],
+    };
+    toolCalls.push(trace);
+    const context: ReadContext = { trace, figures: [] };
+    try {
+      const data = safe ? await execute(name, args, context) : invalid;
+      if (isRecord(data) && data.status === "invalid") return invalid;
+      if (isRecord(data) && data.status === "unavailable") {
+        const outage = unavailable.get(trace.tool);
+        if (outage) {
+          trace.status = "unavailable";
+          trace.error = outage.error;
+          return { status: "unavailable", ...outage };
+        }
+      }
+      trace.status = "ok";
+      trace.figureIds = context.figures.map(figure => figure.id);
+      return { status: "ok", figures: context.figures, data };
+    } finally {
+      if (trace.status === "invalid") trace.arguments = {};
+      trace.finishedAt = now();
+    }
+  }
+
+  return { call, figures, values, proofs, sources, toolCalls, unavailable };
+}
+
+export type ToolSession = ReturnType<typeof createToolSession>;
