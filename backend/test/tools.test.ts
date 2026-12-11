@@ -134,6 +134,48 @@ test("a respectively sentence still requires the citation to name its date", () 
   assert.equal(filingMatch(filing, { ...quote, passage: filing }).dateBound, true);
 });
 
+test("filing dates follow the full sentence or row when a citation clips a date-value pair", () => {
+  const sentence = "The company held 100 SOL on June 30, 2026 and 200 SOL on September 30, 2026.";
+  const wrong = { passage: "June 30, 2026 and 200 SOL", value: "200", asOf: "2026-06-30", unit: "SOL" as const };
+  for (const tables of [[], [[sentence]]]) {
+    assert.deepEqual(filingMatch(sentence, wrong, tables),
+      { passageFound: true, valueFound: true, dateFound: true, dateBound: false });
+    assert.equal(filingMatch(sentence, { ...wrong, passage: "200 SOL on September 30, 2026",
+      asOf: "2026-09-30" }, tables).dateBound, true);
+  }
+});
+
+test("filing evidence pairs respectively lists in either order", () => {
+  for (const sentence of [
+    "100 SOL and 200 SOL as of June 30, 2026 and September 30, 2026, respectively.",
+    "As of June 30, 2026 and September 30, 2026, holdings were 100 SOL and 200 SOL, respectively.",
+  ]) {
+    for (const [value, asOf, binds] of [
+      ["100", "2026-06-30", true], ["200", "2026-09-30", true], ["100", "2026-09-30", false], ["200", "2026-06-30", false],
+    ] as const) {
+      assert.equal(filingMatch(sentence, { passage: sentence, value, asOf, unit: "SOL" }).dateBound, binds);
+    }
+  }
+});
+
+test("filing numbers reject adjacent unit and currency conflicts even outside the citation", () => {
+  for (const [amount, passage, value, unit, binds] of [
+    ["200 shares outstanding", "200", "200", "SOL", false],
+    ["200 shares outstanding", "200 shares", "200", "shares", true],
+    ["200 million dollars", "200 million", "200000000", "SOL", false],
+    ["$200 million", "$200 million", "200000000", "SOL", false],
+    ["$200 million", "$200 million", "200000000", "USD", true],
+    ["€200", "€200", "200", "USD", false],
+    ["£200", "£200", "200", "USD", false],
+    ["200", "200", "200", "SOL", true],
+  ] as const) {
+    const datePassage = "As of June 30, 2026";
+    const sentence = datePassage + ", the company reported " + amount + ".";
+    const match = filingMatch(sentence, { passage, datePassage, value, unit, asOf: "2026-06-30" });
+    assert.equal(match.valueFound && match.dateBound, binds, amount + " as " + unit);
+  }
+});
+
 test("dated outstanding share clauses bind within a row that separately lists redeemable shares", () => {
   const september = "61,438,645 shares issued and 57,061,210 outstanding as of September 30, 2026";
   const december = "43,744,207 shares issued and outstanding as of December 31, 2025";

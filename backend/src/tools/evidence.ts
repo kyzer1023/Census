@@ -7,7 +7,13 @@ type Span = { start: number; end: number };
 const scales: Record<string, number> = {
   thousand: 3, k: 3, million: 6, m: 6, billion: 9, b: 9, bn: 9, trillion: 12, t: 12,
 };
-const numeric = /(?:(?<!\d)[-+](?:[$€£]\s*)?|[$€£]\s*[-+]?|(?<![\p{L}\d.,]))(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:\s*(?:thousand|million|billion|trillion|bn|[kmbt])\b)?(?:\s*%)?(?![\p{L}\d]|[.,]\d)/giu;
+const numeric = /(?:(?<!\d)[-+](?:\p{Sc}\s*)?|\p{Sc}\s*[-+]?|(?<![\p{L}\d.,]))(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:\s*(?:thousand|million|billion|trillion|bn|[kmbt])\b)?(?:\s*%)?(?![\p{L}\d]|[.,]\d)/giu;
+const solUnit = /^\s*(?:SOL\b|solana\b)(?:\s+(?:per\s+(?:adjusted\s+|common\s+)*shares?\b|and\s+(?:SOL\s+)?equivalents\b))?/i;
+const shareUnit = /^\s*(?:(?:adjusted|common|ordinary|preferred|fully diluted)\s+)*shares?\b/i;
+const dollarUnit = /^\s*(?:(?:U\.?S\.?)\s+)?(?:USD|dollars?)\b/i;
+const foreignUnit = /^\s*(?:EUR|GBP|JPY|CAD|AUD|CHF|euros?|pounds?|yen|(?:Canadian|Australian) dollars?)\b/i;
+const prefixCurrency = /\b(USD|EUR|GBP|JPY|CAD|AUD|CHF)\s*$/i;
+const perSol = /^\s*(?:\/|per\s+)SOL\b/i;
 const monthNames = ["January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December"];
 const months = monthNames.map(name => name.length > 3 ? name.slice(0, 3) + "(?:" + name.slice(3) + "|\\.?)" : name);
@@ -15,7 +21,8 @@ const datePattern = new RegExp("\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(" + months.joi
   ") (\\d{1,2})(?:,? (\\d{4}))?)(?!\\d)", "gi");
 const quarterLabel = /\bQ[1-4](?:['’]\d{2}|\s+\d{4})\b/gi;
 const dateConnector = /^(?:[,\s-]|and\b|through\b|to\b|versus\b|vs\.?\b)+$/i;
-const shareDateConnector = /^\s+(?:shares\s+)?(?:issued and\s+)?outstanding as of\s+$/i;
+const followingDate = /^\s*(?:(?:issued and\s+)?outstanding\s+)?(?:on|at|as of|as at)\s+$/i;
+const precedingDate = /^\s*(?:\([^()]+\)\s*)?:?\s*$/;
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 
 function datesIn(text: string) {
@@ -41,11 +48,24 @@ function amountsIn(text: string, dates = datesIn(text)) {
     const start = match.index;
     const end = start + match[0].length;
     if (ignored.some(span => start < span.end && end > span.start)) return [];
-    const raw = match[0].replace(/[$€£,%+\s]/g, "").replace(/^-?\./, prefix => prefix.replace(".", "0."));
+    const raw = match[0].replace(/[\p{Sc},%+\s]/gu, "").replace(/^-?\./, prefix => prefix.replace(".", "0."));
     const suffix = /[a-z]+$/i.exec(raw)?.[0];
     const number = suffix ? raw.slice(0, -suffix.length) + "e" + scales[suffix.toLowerCase()] : raw;
-    const format = match[0].endsWith("%") ? "percent" : /[$€£]/.test(match[0]) ? "currency" : "number";
-    try { return [{ start, end, format, value: serialize(decimal(number)).value }]; } catch { return []; }
+    const tail = text.slice(end);
+    const sol = solUnit.exec(tail)?.[0];
+    const shares = shareUnit.exec(tail)?.[0];
+    const dollars = dollarUnit.exec(tail)?.[0];
+    const foreign = foreignUnit.exec(tail)?.[0];
+    const prefix = prefixCurrency.exec(text.slice(Math.max(0, start - 8), start))?.[1].toUpperCase();
+    const symbol = /\p{Sc}/u.exec(match[0])?.[0];
+    const currency = symbol || prefix || dollars || foreign;
+    const format = match[0].endsWith("%") ? "percent" : currency ? "currency" : "number";
+    const supported: readonly Unit[] | undefined = foreign || (symbol && symbol !== "$") || (prefix && prefix !== "USD") ? []
+      : format === "percent" ? ["percent"]
+      : currency ? sol || shares ? [] : perSol.test(tail.slice(dollars?.length ?? 0)) ? ["USD_per_SOL"] : ["USD", "USD_per_SOL"]
+      : sol ? [/\bper\b/i.test(sol) ? "SOL_per_share" : "SOL"] : shares ? ["shares"] : undefined;
+    const unitEnd = end + (sol ?? shares ?? dollars ?? foreign ?? "").length;
+    try { return [{ start, end, unitEnd, format, supported, value: serialize(decimal(number)).value }]; } catch { return []; }
   });
 }
 
@@ -85,64 +105,63 @@ export function filingMatch(text: string, claim: {
       ({ ...amount, start: amount.start + offset, end: amount.end + offset })).filter(amount => contains(span, amount));
     return { span, amounts };
   });
-  const matches = (amount: ReturnType<typeof amountsIn>[number]) =>
-    amount.value === target && (unit === undefined || amount.format === "number" ||
-      (amount.format === "currency" ? unit === "USD" || unit === "USD_per_SOL" : unit === "percent"));
+  type Amount = ReturnType<typeof amountsIn>[number];
+  const compatible = (amount: Amount) => unit === undefined || !amount.supported || amount.supported.includes(unit);
+  const matches = (amount: Amount) => amount.value === target && compatible(amount);
   const valueFound = cited.some(({ amounts }) => amounts.some(matches));
   if (!passageFound || !valueFound || !dateFound) return { passageFound, valueFound, dateFound, dateBound: false };
 
   const segments = sentences.segment(normalized);
+  const tableRows = tables.map(table => table.map(normalizePassage));
   const dateBound = cited.some(({ span, amounts }) => amounts.some(amount => {
     if (!matches(amount)) return false;
-    const [explicitDate] = citedDates;
-    const amountEnd = amount.end - span.start;
-    if (unit === "shares" && citedDates.length === 1 && explicitDate.date === asOf &&
-      shareDateConnector.test(passage.slice(amountEnd, explicitDate.start))) return true;
-    const local = amounts.filter(other => other.format === amount.format);
+    const sameKind = (candidate: Amount) => compatible(candidate) && candidate.format === amount.format;
     const segment = segments.containing(amount.start);
-    const context = segment?.segment ?? passage;
-    const contextualDates = datesIn(context);
-    const respectively = /\brespectively\b/i.exec(context);
-    if (respectively && contextualDates.length > 1 && segment) {
-      const listed = amountsIn(context, contextualDates).filter(candidate => candidate.format === amount.format &&
-        candidate.start >= contextualDates.at(-1)!.end && candidate.end <= respectively.index);
-      return listed.length === contextualDates.length && listed.some((candidate, index) =>
-        candidate.start + segment.index === amount.start && contextualDates[index].date === asOf);
+    let offset = segment?.index ?? span.start;
+    let context = segment?.segment ?? passage;
+    let header: string | undefined;
+    for (const rows of tableRows) {
+      const rowIndex = rows.findIndex(row => {
+        const location = [...passageSpans(row, passage)].find(cited =>
+          span.start >= cited.start && normalized.startsWith(row, span.start - cited.start));
+        if (!location) return false;
+        offset = span.start - location.start;
+        return true;
+      });
+      if (rowIndex < 0) continue;
+      context = rows[rowIndex];
+      header = rows.slice(0, rowIndex).findLast(row => datesIn(row).length > 1);
+      break;
     }
-    if (normalizedDate) {
-      for (const table of tables) {
-        const rows = table.map(normalizePassage);
-        const rowIndex = rows.findIndex(row => [...passageSpans(row, passage)].some(cited => {
-          const offset = span.start - cited.start;
-          return offset >= 0 && normalized.startsWith(row, offset);
-        }));
-        if (rowIndex < 0) continue;
-        const header = rows.slice(0, rowIndex).findLast(row => datesIn(row).length > 1);
-        if (!header) continue;
-        const dates = datesIn(header);
-        if (!header.includes(normalizedDate) || !dates.every(date =>
-          supportDates.some(cited => cited.date === date.date))) return false;
-        const row = rows[rowIndex];
-        const rowValues = amountsIn(row).filter(candidate => candidate.format === amount.format);
-        return dates.length === rowValues.length && rowValues.some((candidate, index) =>
-          dates[index].date === asOf && candidate.value === target &&
-          [...passageSpans(row, passage)].some(cited => candidate.start === cited.start + amount.start - span.start &&
-            normalized.startsWith(row, span.start - cited.start)));
+
+    const dates = datesIn(context);
+    const local = amountsIn(context, dates).filter(sameKind);
+    const current = local.findIndex(candidate => candidate.start + offset === amount.start);
+    if (current === -1) return false;
+    const dateMatches = (date: ReturnType<typeof datesIn>[number]) => {
+      const absolute = { start: date.start + offset, end: date.end + offset };
+      if (date.date === asOf) {
+        return contains(span, absolute) || dateSpans.some(support => contains(support, absolute));
       }
-      if (supportDates.length > 1 && dateSpans.some(header =>
-        header.end <= span.start && !normalized.slice(header.end, span.start).trim())) {
-        return supportDates.length === local.length && supportDates[local.indexOf(amount)]?.date === asOf;
-      }
-    }
-    if (local.length !== 1) return false;
-    if (citedDates.length) {
-      if (citedDates.length !== 1) return false;
-      const [date] = citedDates;
-      if (!segment || !contains({ start: segment.index, end: segment.index + segment.segment.length },
-        { start: span.start + date.start, end: span.start + date.end })) return false;
-      return date.date === asOf || (!date.year && date.day === asOf.slice(5) &&
+      return !date.year && date.day === asOf.slice(5) && contains(span, absolute) &&
         supportDates.some(support => support.date === asOf) &&
-        dateSpans.some(support => support.end >= span.start - 650 && support.start <= span.end + 650));
+        dateSpans.some(support => support.end >= span.start - 650 && support.start <= span.end + 650);
+    };
+    if (dates.length === 1) return dateMatches(dates[0]);
+    if (dates.length > 1) {
+      if (local.length === dates.length && /\brespectively\b/i.test(context)) return dates[current].date === asOf;
+      const value = local[current];
+      const linked = dates.filter(date =>
+        (value.unitEnd <= date.start && followingDate.test(context.slice(value.unitEnd, date.start))) ||
+        (date.end <= value.start && precedingDate.test(context.slice(date.end, value.start))));
+      if (linked.length) return linked.length === 1 && dateMatches(linked[0]);
+      return local.length === dates.length && dateMatches(dates[current]);
+    }
+    if (header) {
+      const headerDates = datesIn(header);
+      return !!normalizedDate && header.includes(normalizedDate) && headerDates.length === local.length &&
+        headerDates.every(date => supportDates.some(support => support.date === date.date)) &&
+        headerDates[current].date === asOf;
     }
     if (measure === "net_sol_per_share_constant_price" && amount.format === "percent") {
       return dateSpans.some(support => {
@@ -151,8 +170,7 @@ export function filingMatch(text: string, claim: {
         return /\bboth dates\b/i.test(comparison) && datesIn(comparison).at(-1)?.date === asOf;
       });
     }
-    return Boolean(segment && supportDates.length === 1 && supportDates[0].date === asOf &&
-      dateSpans.some(support => contains({ start: segment.index, end: segment.index + segment.segment.length }, support)));
+    return false;
   }));
   return { passageFound, valueFound, dateFound, dateBound };
 }
