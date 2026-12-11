@@ -10,7 +10,7 @@ export const measures = [
   "sol_usd_price", "gross_treasury_usd", "pool_total_sol", "pool_validator_concentration",
   "pool_validator_count", "relative_difference", "other",
 ] as const;
-export const units = ["SOL", "shares", "USD", "USD_per_SOL", "SOL_per_share", "fraction", "percent", "count"] as const;
+export const units = ["SOL", "shares", "USD", "USD_per_SOL", "SOL_per_share", "fraction", "percent", "count", "index"] as const;
 export type MeasureId = typeof measures[number];
 export type Unit = typeof units[number];
 export type ToolId = "sec_filing" | "coingecko_treasury" | "coingecko_price" | "solana_stake_pool" | "calculation";
@@ -95,13 +95,35 @@ export interface StalenessInput {
   measuredAt: IsoDate | IsoDateTime;
   publishedAt: IsoDate | IsoDateTime | null;
   limitMinutes: number | null;
+  ageMinutes: number | null;
   matches: boolean;
+}
+export interface Freshness {
+  evaluatedAt: IsoDateTime;
+  outcome: "pass" | "flag" | "unavailable";
+  inputs: {
+    figureId: FigureId;
+    sourceKind: InputFigure["sourceKind"];
+    observedAt: IsoDate | IsoDateTime | null;
+    ageMinutes: number | null;
+    limitMinutes: number;
+    status: "fresh" | "stale" | "unavailable";
+  }[];
 }
 export interface PoolIdentity {
   poolAddress: string;
   mint: string;
   expectedMint: string;
   epoch: number;
+  lastUpdateEpoch: number;
+  currentEpoch: number | null;
+  epochStatus: "current" | "lagging" | "unavailable";
+  slot: number;
+  programId: string;
+  validatorList: string;
+  reserveStake: string;
+  validatorStakeLamports: string;
+  reserveLamports: number;
   readAt: IsoDateTime;
 }
 
@@ -121,6 +143,7 @@ export interface Insight extends InsightDraft {
   reportedBy?: string;
   checks: CheckResult[];
   sourceIds: string[];
+  freshness?: Freshness;
 }
 
 export interface DroppedInsight {

@@ -3,7 +3,7 @@ import type { Rational } from "../calc/rational.ts";
 import { evaluate } from "../calc/expression.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
-  Figure, DerivedFigure, InputFigure, MeasureId, Unit, ToolCallRecord, UnavailableTool,
+  Figure, DerivedFigure, InputFigure, MeasureId, PoolIdentity, Unit, ToolCallRecord, UnavailableTool,
 } from "../report/types.ts";
 import { units } from "../report/types.ts";
 import type { LiveSource } from "./live.ts";
@@ -27,7 +27,7 @@ type ToolResult =
 type Proof =
   | { kind: "filing"; match: FilingMatch }
   | { kind: "record"; value: string }
-  | { kind: "pool"; value: string; account: { poolAddress: string; mint: string; epoch: number; readAt: string } };
+  | { kind: "pool"; value: string; account: Omit<PoolIdentity, "expectedMint"> };
 
 type Input = Omit<InputFigure, "id" | "tool" | "callId" | "exact" | "display" | "verification">;
 type Metadata = { label: string; measure: MeasureId; unit: Unit };
@@ -206,7 +206,13 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         const result = await services.pool(poolAddress);
         if (result.status !== "ok") return read(context, result);
         const pool = result.data;
-        const account = { poolAddress, mint: pool.poolMint, epoch: pool.lastUpdateEpoch, readAt: result.fetchedAt };
+        const account = {
+          poolAddress: pool.poolAddress, mint: pool.poolMint, epoch: pool.lastUpdateEpoch,
+          lastUpdateEpoch: pool.lastUpdateEpoch, currentEpoch: pool.currentEpoch, epochStatus: pool.epochStatus,
+          slot: pool.slot, programId: pool.programId, validatorList: pool.validatorListAddress,
+          reserveStake: pool.reserveStakeAddress, validatorStakeLamports: pool.validatorStakeLamports,
+          reserveLamports: pool.reserveLamports, readAt: result.fetchedAt,
+        };
         const link = { id: "pool-" + poolAddress, title: "Solana stake pool account", publisher: "Solana", url: pool.links.pool };
         const timing = { measuredAt: result.fetchedAt, publishedAt: result.fetchedAt, sourceKind: "onchain" } as const;
         const readings = [
@@ -214,7 +220,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           [entry("Pool validator count", "pool_validator_count", "count"), pool.validatorCount],
           [entry("Top validator share", "pool_validator_concentration", "fraction"), pool.concentration.topValidatorShare],
           [entry("Top five validators' share", "pool_validator_concentration", "fraction"), pool.concentration.top5Share],
-          [entry("Validator concentration (HHI)", "pool_validator_concentration", "fraction"), pool.concentration.hhi],
+          [entry("Validator concentration (HHI)", "pool_validator_concentration", "index"), pool.concentration.hhi],
         ] as const;
         for (const [fields, value] of readings) apiInput(context, fields, value, timing, link, {}, account);
         return account;

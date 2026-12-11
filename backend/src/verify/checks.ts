@@ -7,6 +7,7 @@ import type {
   StalenessInput, VerificationCriteria, ToolId,
 } from "../report/types.ts";
 import { measureLabels, perShareMeasures } from "../report/figures.ts";
+import { ageMinutes, evaluateFreshness } from "../report/freshness.ts";
 import { isRecord } from "../tools/live.ts";
 import { dateKey } from "../tools/sec.ts";
 import type { ToolSession } from "../tools/session.ts";
@@ -94,25 +95,25 @@ export function measureDistinction(insight: InsightDraft, figures: Figure[]): Ch
 }
 
 export function staleness(insight: InsightDraft, figures: Figure[], criteria: VerificationCriteria, at: number): CheckResult {
-  const limits = {
-    filing: criteria.staleFilingDays * 1440, coingecko_treasury: criteria.staleTreasuryDays * 1440,
-    coingecko_price: criteria.stalePriceMinutes, onchain: criteria.staleOnchainMinutes,
-  };
+  const cited = inputsOf(figures);
   const period = insight.period;
-  const inputs: StalenessInput[] = inputsOf(figures).map(figure => {
-    const age = (at - Date.parse(figure.measuredAt)) / 60_000;
-    const limitMinutes = period.kind === "current" ? limits[figure.sourceKind] : null;
-    const matches = period.kind === "historical"
-      ? period.dates.includes(dateKey(figure.measuredAt))
-      : age >= 0 && age <= limits[figure.sourceKind];
-    return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt, limitMinutes, matches };
+  const current = period.kind === "current" ? evaluateFreshness(cited, criteria, at) : undefined;
+  const inputs: StalenessInput[] = cited.map((figure, index) => {
+    const evaluated = current?.inputs[index];
+    const age = evaluated ? evaluated.ageMinutes : ageMinutes(figure.measuredAt, at);
+    const matches = evaluated ? evaluated.status === "fresh"
+      : age !== null && period.kind === "historical" && period.dates.includes(dateKey(figure.measuredAt));
+    return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt,
+      limitMinutes: evaluated?.limitMinutes ?? null, ageMinutes: age, matches };
   });
-  const matches = inputs.every(input => input.matches);
+  const outcome = current?.outcome ?? (inputs.some(input => input.ageMinutes !== null && !input.matches) ? "fail"
+    : inputs.some(input => input.ageMinutes === null) ? "unavailable" : "pass");
+  const summary = outcome === "unavailable" ? "Some input measurement times were missing, invalid or in the future."
+    : period.kind === "historical"
+      ? outcome === "pass" ? "The inputs match the stated historical measurement dates." : "Some inputs fall outside the stated historical dates."
+      : outcome === "pass" ? "All input measurement times meet their staleness limits." : "Some input measurement times fall outside their staleness limits.";
   return {
-    check: "staleness", outcome: matches ? "pass" : "flag",
-    summary: period.kind === "historical"
-      ? matches ? "The inputs match the stated historical measurement dates." : "Some inputs fall outside the stated historical dates."
-      : matches ? "All input measurement times meet their staleness limits." : "Some input measurement times fall outside their staleness limits.",
+    check: "staleness", outcome, summary,
     figureIds: inputs.map(input => input.figureId), evidence: { inputs },
   };
 }
@@ -129,13 +130,21 @@ export function poolIdentity(profile: CompanyProfile, figures: Figure[], session
     figureIds.push(fig.id);
   }
   if (!accounts.size) return;
-  const correctAddress = [...accounts.keys()].every(address => address === expected.address);
-  const matches = correctAddress && [...accounts.values()].every(account => account.mint === account.expectedMint);
+  const observed = [...accounts.values()];
+  const mismatch = ([
+    ["poolAddress", expected.address, "address"],
+    ["mint", expected.mint, "mint"],
+    ["programId", expected.programId, "program owner"],
+  ] as const).find(([key, value]) => observed.some(account => account[key] !== value))?.[2];
+  const lagging = observed.some(account => account.epochStatus === "lagging");
+  const unknownEpoch = observed.some(account => account.epochStatus === "unavailable");
+  const summary = mismatch ? "The stake pool has a different " + mismatch + " from the company profile."
+    : "The stake pool has the expected address, mint and program owner.";
+  const epoch = lagging ? " The pool's last update lags the current finalized epoch."
+    : unknownEpoch ? " The current finalized epoch was unavailable." : " The pool is current for the finalized epoch.";
   return {
-    check: "pool_identity", outcome: matches ? "pass" : "fail",
-    summary: !correctAddress ? "The stake pool account has a different address from the one configured for the company."
-      : matches ? "The stake pool account has the expected mint." : "The stake pool account has a different mint from the one expected.",
-    figureIds, evidence: { accounts: [...accounts.values()] },
+    check: "pool_identity", outcome: mismatch ? "fail" : lagging ? "flag" : "pass",
+    summary: summary + epoch, figureIds, evidence: { accounts: observed },
   };
 }
 
@@ -228,7 +237,8 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     const outcome = comparisons.some(row => row.outcome === "flag") ? "flag" :
       comparisons.some(row => row.outcome === "pass") ? "pass" : "unavailable";
     const unavailable = comparisons.flatMap(({ filingFigureId, filingDate, reason }) => reason
-      ? [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate + "): " + comparisonReasons[reason]]
+      ? [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate +
+        ") was unavailable because " + comparisonReasons[reason]]
       : []);
     const headline = outcome === "flag" ? "An exact-date CoinGecko balance differs from the filing beyond the tolerance."
       : outcome === "pass" ? "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance."

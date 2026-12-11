@@ -70,12 +70,17 @@ export function benchmarkModel(poolAddress: string) {
       calculate("Estimated gross treasury USD", "gross_treasury_usd", "USD",
         "sol * quote", { sol: f(8), quote: f(9) }),
     ];
-    if (i === 14) return [calculate("Gross SOL per adjusted share change", "relative_difference", "fraction",
-      "(end - start) / start", { start: f(11), end: f(12) })];
-    const gross = f(11) && f(12) && f(14) ? [{
+    if (i === 14) return [
+      calculate("Gross SOL per adjusted share change", "relative_difference", "fraction",
+        "(end - start) / start", { start: f(11), end: f(12) }),
+      calculate("SOL holdings growth", "relative_difference", "fraction", "(end - start) / start", { start: f(3), end: f(4) }),
+      calculate("Adjusted common share growth", "relative_difference", "fraction", "(end - start) / start", { start: f(5), end: f(6) }),
+    ];
+    const gross = f(11) && f(12) && f(14) && f(15) && f(16) ? [{
       claim: "DFDV's gross SOL per adjusted share moved from {" + f(11) + "} to {" + f(12) + "}, a change of {" + f(14) +
-        "}, as adjusted shares grew faster than the SOL treasury.",
-      figureIds: [f(3), f(4), f(5), f(6), f(11), f(12), f(14)], measure: "gross_sol_per_adjusted_share", period: history,
+        "}, as SOL holdings grew {" + f(15) + "} and adjusted common shares grew {" + f(16) + "}.",
+      figureIds: [f(3), f(4), f(5), f(6), f(11), f(12), f(14), f(15), f(16)],
+      measure: "gross_sol_per_adjusted_share", period: history,
     }] : [];
     const companyReported = f(7) ? [{
       claim: "DFDV reported that net SOL per share at a constant SOL price rose {" + f(7) + "}.",

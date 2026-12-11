@@ -4,6 +4,7 @@ import type { CompanyDirectory } from "./companies/directory.ts";
 import { companyIdPattern } from "./companies/profiles.ts";
 import type { CompanyListItem } from "./report/types.ts";
 import { checkFigureIds, reachable } from "./report/figures.ts";
+import { withFreshness } from "./report/freshness.ts";
 import type { Runner } from "./runs/runner.ts";
 import type { ReportStore } from "./runs/store.ts";
 import { serveStatic } from "./static.ts";
@@ -15,6 +16,7 @@ interface HandlerDependencies {
   adminToken?: string;
   signal?: AbortSignal;
   staticDir?: string;
+  now?: () => number;
 }
 
 function sendJson(response: ServerResponse, status: number, value: unknown, head: boolean) {
@@ -44,7 +46,7 @@ function decodePath(raw: string): string | undefined {
 
 const digest = (token: string) => createHash("sha256").update(token).digest();
 
-export function createHandler({ directory, store, runner, adminToken, signal, staticDir }: HandlerDependencies): RequestListener {
+export function createHandler({ directory, store, runner, adminToken, signal, staticDir, now = Date.now }: HandlerDependencies): RequestListener {
   const tokenHash = adminToken ? digest(adminToken) : undefined;
 
   async function companies() {
@@ -116,7 +118,8 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
       if (health) {
         send(200, { status: "ok" });
       } else if (company) {
-        send(200, store.response(company));
+        const response = store.response(company);
+        send(200, { ...response, report: response.report && withFreshness(response.report, now()) });
       } else if (directoryRoute) {
         const listings: CompanyListItem[] = (await companies()).map(({ company, holdings }) => {
           const { lastRunAt, lastRunStatus, usingFixture, report } = store.response(company);
@@ -129,13 +132,16 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
         });
         send(200, { agentConfigured: runner.configured, companies: listings });
       } else if (insightsRoute) {
-        const items = (await companies()).flatMap(({ company }) => {
+        const listed = await companies();
+        const evaluatedAt = now();
+        const items = listed.flatMap(({ company }) => {
           const { usingFixture, report } = store.response(company);
-          return report?.insights.map(insight => {
+          if (!report) return [];
+          return withFreshness(report, evaluatedAt).insights.map(insight => {
             const ids = [...insight.figureIds, ...insight.checks.flatMap(checkFigureIds)];
             const figures = Object.fromEntries(reachable(ids, id => report.figures[id]).map(figure => [figure.id, figure]));
             return { company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture, insight, figures };
-          }) ?? [];
+          });
         });
         send(200, { items });
       } else if (!staticDir || !await serveStatic(staticDir, pathname, head, response)) {

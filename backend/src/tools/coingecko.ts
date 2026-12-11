@@ -14,7 +14,7 @@ const maxEntityPages = 10;
 interface HistoryRow { date: IsoDate; holdings: number; sourceUrl: string | null }
 
 function disclosureUrl(value: unknown): string | null {
-  if (typeof value !== "string" || !/^https:\/\//i.test(value)) return null;
+  if (typeof value !== "string" || !/^https:\/\/[^/]/i.test(value) || /[\s\\]/.test(value)) return null;
   const url = URL.parse(value);
   return url?.protocol === "https:" && !url.username && !url.password ? value : null;
 }

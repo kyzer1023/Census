@@ -25,7 +25,7 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   const [gross, net, dollars, pool] = report.insights;
   const figures = gross.figureIds.map(id => report.figures[id]);
   assert.deepEqual(figures.slice(0, 4).map(figure => figure.value), ["2311523", "2549137", "32800000", "40300000"]);
-  assert.deepEqual(figures.slice(4).map(figure => figure.display), ["0.0705", "0.0633", "-10.24%"]);
+  assert.deepEqual(figures.slice(4).map(figure => figure.display), ["0.0705", "0.0633", "-10.24%", "10.28%", "22.87%"]);
   const cross = gross.checks.find(check => check.check === "cross_source");
   assert.equal(cross?.outcome, "pass");
   const [august, september, augustShares, septemberShares] = cross.evidence.comparisons;
@@ -54,7 +54,19 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.deepEqual([december.filingDate, december.otherDate, december.gapDays, december.reason, december.differenceFigureId],
     ["2026-12-04", "2026-11-02", 32, "earlier_record_only", undefined]);
   assert.match(pool.claim, /100%/);
-  assert.equal(pool.checks.find(check => check.check === "pool_identity")?.outcome, "pass");
+  const identity = pool.checks.find(check => check.check === "pool_identity");
+  assert.equal(identity?.outcome, "pass");
+  assert.match(identity.summary, /current finalized epoch was unavailable/);
+  const [account] = identity.evidence.accounts;
+  assert.deepEqual([account.epoch, account.lastUpdateEpoch, account.currentEpoch, account.epochStatus, account.slot],
+    [1110, 1110, null, "unavailable", 479918699]);
+  assert.deepEqual([account.programId, account.validatorList, account.reserveStake,
+    account.validatorStakeLamports, account.reserveLamports], [
+    "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY", "6rVhWZ2JnWd8L7Ar7mJTSBAvDSixpuNSiLYrMMnyDm3d",
+    "CqVtn1fw7LJQ2u8oNd2KktYy19tZmQFjnNb1pCgKb7bX", "2179973865824235", 48396510876,
+  ]);
+  assert.deepEqual(pool.figureIds.map(id => [report.figures[id].unit, report.figures[id].display]),
+    [["fraction", "100%"], ["fraction", "100%"], ["index", "1.00"]]);
   const badged = Object.values(report.figures).filter(figure => figure.verification.status === "verified");
   assert.deepEqual(badged.map(figure => [figure.id, figure.kind === "input" && figure.sourceKind]),
     [...gross.figureIds.slice(0, 4), net.figureIds[0]].map(id => [id, "filing"]));
@@ -111,7 +123,7 @@ test("a Solana RPC outage drops only the pool insight and reports the RPC tool",
 test("a valid stake pool with a different mint fails identity without being a tool outage", async () => {
   const report = await generateFixture(async (input, init) => {
     const response = await replay(input, init);
-    if (String(input) !== config.solanaRpcUrl) return response;
+    if (String(input) !== config.solanaRpcUrl || !response.ok) return response;
     const rpc = await response.json() as { result: { value: { data: string[] } | { data: string[] }[] } };
     const account = Array.isArray(rpc.result.value) ? rpc.result.value[0] : rpc.result.value;
     const data = Buffer.from(account.data[0], "base64");
@@ -126,6 +138,35 @@ test("a valid stake pool with a different mint fails identity without being a to
   const check = rejected.checks?.find(row => row.check === "pool_identity");
   assert.equal(check?.outcome, "fail");
   assert.ok(check && check.evidence.accounts[0].mint !== check.evidence.accounts[0].expectedMint);
+});
+
+test("a valid stake pool with another program owner fails identity", async () => {
+  const report = await generateFixture(async (input, init) => {
+    const response = await replay(input, init);
+    if (String(input) !== config.solanaRpcUrl || !response.ok) return response;
+    const rpc = await response.json() as { result: { value: { owner: string } | { owner: string }[] } };
+    const accounts = Array.isArray(rpc.result.value) ? rpc.result.value.slice(0, 2) : [rpc.result.value];
+    for (const account of accounts) account.owner = "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy";
+    return Response.json(rpc);
+  });
+  assert.deepEqual(report.unavailableTools, []);
+  const check = report.droppedInsights[0]?.checks?.find(row => row.check === "pool_identity");
+  assert.equal(check?.outcome, "fail");
+  assert.match(check.summary, /program owner/);
+});
+
+test("a known epoch lag flags pool identity and keeps the insight", async () => {
+  const report = await generateFixture((input, init) => {
+    if (String(input) === config.solanaRpcUrl && JSON.parse(String(init?.body)).method === "getEpochInfo") {
+      return Promise.resolve(Response.json({ jsonrpc: "2.0", id: 1, result: { epoch: 1111, absoluteSlot: 479918705 } }));
+    }
+    return replay(input, init);
+  });
+  const check = report.insights.find(insight => insight.measure === "pool_validator_concentration")
+    ?.checks.find(row => row.check === "pool_identity");
+  assert.equal(check?.outcome, "flag");
+  assert.equal(check.evidence.accounts[0].currentEpoch, 1111);
+  assert.equal(check.evidence.accounts[0].epochStatus, "lagging");
 });
 
 const other: CompanyProfile = {
@@ -218,9 +259,9 @@ test("the same runtime researches a second company and shows implied shares with
   assert.equal(result.report.figures[shares].value, "80");
   assert.equal(cross.evidence.comparisons[1].reason, "unknown_denominator");
   assert.equal(result.report.toolCalls.find(call => call.figureIds.includes(shares))?.initiator, "runtime");
-  assert.equal(result.report.insights[1].checks.find(check => check.check === "staleness")?.outcome, "flag");
+  assert.equal(result.report.insights.length, 1);
   assert.deepEqual(result.report.droppedInsights.map(dropped => dropped.reason), [
-    "unbacked_figure", "unbacked_number", "no_figures", "check_failed", "check_failed", "check_failed", "invalid",
+    "unbacked_figure", "unbacked_number", "no_figures", "check_failed", "check_failed", "check_failed", "check_failed", "invalid",
   ]);
   assert.deepEqual(result.report.droppedInsights.slice(3, 6).map(dropped =>
     dropped.checks?.find(check => check.check === "source_recomputation")?.outcome), ["fail", "fail", "fail"]);
@@ -261,6 +302,43 @@ test("a cross-check outage keeps the insight and its completed disagreement", as
   assert.equal(cross.evidence.comparisons[1].reason, "tool_outage");
   assert.deepEqual(cross.evidence.unavailableTools, ["coingecko_treasury"]);
   assert.deepEqual(result.report.unavailableTools.map(item => item.tool), ["coingecko_treasury"]);
+});
+
+test("exact-date comparisons handle the tolerance boundary and zero filing balances", async () => {
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: source })];
+    const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+    if (i === 1) return [
+      action("sec_extract_figure", { documentId, label: "SOL holdings", measure: "sol_holdings", unit: "SOL",
+        value: "200", asOf, passage }),
+      action("sec_extract_figure", { documentId, label: "SOL holdings", measure: "sol_holdings", unit: "SOL",
+        value: "0", asOf: "2026-10-01", passage: "On October 1, 2026, the company held 0 SOL." }),
+      action("sec_extract_figure", { documentId, label: "SOL holdings", measure: "sol_holdings", unit: "SOL",
+        value: "0", asOf: "2026-10-02", passage: "On October 2, 2026, the company held 0 SOL." }),
+    ];
+    return [action("submit_report", { insights: ["f1", "f2", "f3"].map(figureId => ({
+      claim: "The issuer reported {" + figureId + "}.", measure: "sol_holdings", figureIds: [figureId], period: { kind: "current" },
+    })) })];
+  });
+  const upstream = otherFetch();
+  const result = await runAgent({ config, profile: { company: { ...other.company, secCik: "123" } }, model, trigger: "on_demand",
+    services: createServices(config, { now: () => now, fetch: (input, init) => {
+      const url = String(input);
+      if (url === source) return Promise.resolve(new Response("<p>" + passage + "</p>" +
+        "<p>On October 1, 2026, the company held 0 SOL.</p><p>On October 2, 2026, the company held 0 SOL.</p>"));
+      if (url.endsWith("/transaction_history")) return Promise.resolve(Response.json({
+        transactions: [[asOf, 204], ["2026-10-01", 0], ["2026-10-02", 10]].map(([date, holding_balance]) =>
+          ({ date: Date.parse(String(date)), coin_id: "solana", holding_balance })),
+      }));
+      return upstream(input, init);
+    } }) });
+  assert.equal(result.status, "completed");
+  const rows = result.report.insights.map(insight =>
+    insight.checks.find(check => check.check === "cross_source")?.evidence.comparisons[0]);
+  assert.deepEqual(rows.map(row => [row?.outcome, row?.match, row?.reason, Boolean(row?.differenceFigureId)]), [
+    ["pass", "within_tolerance", undefined, true], ["pass", "exact", undefined, false],
+    ["unavailable", undefined, "zero_reference", false],
+  ]);
 });
 
 test("publication rejects swapped filing cells, a wrong period, and values outside the cited row", async () => {
@@ -344,24 +422,31 @@ test("gross SOL per adjusted share rejects mismatched dates and CoinGecko-implie
   ]);
 });
 
-test("a stale quote remains in the report with its measurement time and limit", async () => {
-  const staleTime = now - 61 * 60_000;
+test("the run-time check distinguishes a stale quote from an unavailable measurement time", async () => {
   const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
     [action("submit_report", { insights: [
       { claim: "The CoinGecko quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
     ] })]);
-  const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
-    services: createServices(config, { now: () => now, fetch: async () => Response.json({
-      solana: { usd: 60, last_updated_at: staleTime / 1000 },
-    }) }),
-  });
-  assert.equal(result.status, "completed");
-  const check = result.report.insights[0].checks.find(row => row.check === "staleness");
-  assert.equal(check?.outcome, "flag");
-  assert.deepEqual(check.evidence.inputs, [{
-    figureId: "f1", measuredAt: new Date(staleTime).toISOString(), publishedAt: new Date(now).toISOString(),
-    limitMinutes: 60, matches: false,
-  }]);
+  const fetchedAt = new Date(now).toISOString();
+  const services = createServices(config, { now: () => now });
+  for (const [quotedAt, ageMinutes, outcome] of [
+    [new Date(now - 61 * 60_000).toISOString(), 61, "flag"],
+    [new Date(now + 60_000).toISOString(), null, "unavailable"],
+    ["2026-02-30", null, "unavailable"],
+    [undefined, null, "unavailable"],
+  ] as const) {
+    const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
+      services: { ...services, gecko: { ...services.gecko, price: async () => ({
+        status: "ok", data: { usd: 60, quotedAt: quotedAt as string }, fetchedAt,
+      }) } },
+    });
+    assert.equal(result.status, "completed");
+    const check = result.report.insights[0].checks.find(row => row.check === "staleness");
+    assert.equal(check?.outcome, outcome);
+    assert.deepEqual(check.evidence.inputs, [{
+      figureId: "f1", measuredAt: quotedAt, publishedAt: fetchedAt, limitMinutes: 60, ageMinutes, matches: false,
+    }]);
+  }
 });
 
 test("claims accept dates and reporting periods but reject unbacked numbers", async () => {

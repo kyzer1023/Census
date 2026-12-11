@@ -52,6 +52,10 @@ export function serialize(value: Rational): { value: string; exact: boolean } {
 export function display(value: Rational, unit: string): string {
   if (unit === "fraction") return fixed(rational(value.numerator * 100n, value.denominator), 2) + "%";
   if (unit === "percent") return fixed(value, 2) + "%";
+  if (unit === "index") {
+    const [whole, fraction = ""] = fixed(value, 2).split(".");
+    return whole + "." + fraction.padEnd(2, "0");
+  }
   if (unit === "SOL_per_share") return fixed(value, 4);
   const number = fixed(value, unit === "count" || unit === "shares" ? 0 : 2);
   const [whole, fraction] = number.split(".");

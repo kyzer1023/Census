@@ -124,14 +124,15 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
     requests++;
     return replay(input, options);
   });
-  const { url } = await listen(t, createHandler(deps));
+  const { url } = await listen(t, createHandler({ ...deps, now: () => Date.parse(fixture.generatedAt) }));
   const health = await fetch(url + "/health");
   assert.deepEqual(await health.json(), { status: "ok" });
   const report = await body<CompanyReportResponse>(await fetch(url + "/api/reports/dfdv"));
   assert.equal(report.usingFixture, true);
   assert.equal(report.lastRunStatus, "never_run");
   assert.equal(report.lastRunAt, null);
-  assert.deepEqual(report.report, fixture);
+  assert.equal(report.report?.reportId, fixture.reportId);
+  assert.deepEqual(report.report?.figures, fixture.figures);
   assert.deepEqual(await (await fetch(url + "/api/companies/dfdv/report")).json(), report);
   assert.equal(requests, 0);
 
@@ -173,6 +174,57 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
     assert.equal(result.headers.get("access-control-allow-origin"), "*");
   }
   assert.equal((await fetch(url + "/admin/runs/dfdv", { method: "POST" })).status, 404);
+});
+
+test("all report routes recalculate current freshness and leave stored checks frozen", async (t) => {
+  let now = Date.parse(fixture.generatedAt);
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl));
+  const { url } = await listen(t, createHandler({ ...deps, now: () => now }));
+  const reports = async () => {
+    const [alias, company, feed] = await Promise.all([
+      fetch(url + "/api/reports/dfdv").then(body<CompanyReportResponse>),
+      fetch(url + "/api/companies/dfdv/report").then(body<CompanyReportResponse>),
+      fetch(url + "/api/insights").then(body<FeedJson>),
+    ]);
+    return [alias.report!.insights, company.report!.insights, feed.items.map(item => item.insight)];
+  };
+  const verify = (sets: Insight[][], expected: "pass" | "flag") => {
+    for (const insights of sets) {
+      assert.deepEqual(insights.map(insight => insight.freshness?.outcome), [undefined, undefined, expected, expected]);
+      const [price, onchain] = insights.slice(2);
+      assert.equal(price.freshness?.evaluatedAt, new Date(now).toISOString());
+      const quote = price.freshness.inputs.find(input => input.sourceKind === "coingecko_price");
+      assert.equal(quote?.status, expected === "pass" ? "fresh" : "stale");
+      assert.equal(quote?.limitMinutes, 60);
+      assert.equal(quote?.ageMinutes, (now - Date.parse("2026-12-10T19:33:49.000Z")) / 60_000);
+      assert.equal(onchain.freshness?.inputs[0].status, expected === "pass" ? "fresh" : "stale");
+      assert.deepEqual(insights.map(insight => insight.checks), fixture.insights.map(insight => insight.checks));
+    }
+  };
+  verify(await reports(), "pass");
+  now += 61 * 60_000;
+  verify(await reports(), "flag");
+  assert.deepEqual(deps.store.response(fixture.company).report, fixture);
+  assert.ok(fixture.insights.every(insight => insight.freshness === undefined));
+});
+
+test("served freshness marks missing, invalid and future observation times unavailable", async (t) => {
+  const report = structuredClone(fixture);
+  const pool = report.insights.find(insight => insight.measure === "pool_validator_concentration")!;
+  const [missing, invalid, future] = pool.figureIds.map(id => report.figures[id]);
+  assert.ok(missing.kind === "input" && invalid.kind === "input" && future.kind === "input");
+  Reflect.deleteProperty(missing, "measuredAt");
+  invalid.measuredAt = "2026-02-30";
+  future.measuredAt = "2026-12-12T00:00:00.000Z";
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl));
+  const { url } = await listen(t, createHandler({
+    ...deps, store: await createStore(report), now: () => Date.parse(fixture.generatedAt),
+  }));
+  const served = await fetch(url + "/api/reports/dfdv").then(body<CompanyReportResponse>);
+  const freshness = served.report?.insights.find(insight => insight.id === pool.id)?.freshness;
+  assert.equal(freshness?.outcome, "unavailable");
+  assert.deepEqual(freshness.inputs.map(({ observedAt, ageMinutes, status }) => [observedAt, ageMinutes, status]),
+    [[null, null, "unavailable"], ["2026-02-30", null, "unavailable"], [future.measuredAt, null, "unavailable"]]);
 });
 
 test("the insights feed includes figures named by checks and the inputs to check calculations", async (t) => {

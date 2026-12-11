@@ -55,6 +55,7 @@ function solanaFetch(
 ): typeof fetch {
   return async (_input, init) => {
     const { method, params } = JSON.parse(String(init?.body));
+    if (method === "getEpochInfo") return Response.json({ jsonrpc: "2.0", id: 1, result: { absoluteSlot: 1235, epoch: 999 } });
     return rpcResponse(method === "getAccountInfo"
       ? poolAccount
       : [poolAccount, listAccount, reserveAccount].slice(0, params[0].length));
@@ -80,6 +81,7 @@ test("decodes the pool and ranks validators using active plus transient lamports
       jsonrpc: "2.0", id: 1, method: "getMultipleAccounts",
       params: [[pool, list, reserve], { encoding: "base64", commitment: "finalized", minContextSlot: 1234 }],
     },
+    { jsonrpc: "2.0", id: 1, method: "getEpochInfo", params: [{ commitment: "finalized", minContextSlot: 1234 }] },
   ]);
   assert.equal(result.status, "ok");
   const { data } = result;
@@ -88,6 +90,11 @@ test("decodes the pool and ranks validators using active plus transient lamports
   assert.equal(data.validatorListAddress, list);
   assert.equal(data.poolMint, mint);
   assert.equal(data.lastUpdateEpoch, 999);
+  assert.equal(data.currentEpoch, 999);
+  assert.equal(data.epochStatus, "current");
+  assert.equal(data.slot, 1234);
+  assert.equal(data.validatorStakeLamports, "50000000000");
+  assert.equal(data.reserveLamports, 10_000_000_000);
   assert.equal(data.totalPoolSol, 60);
   assert.equal(data.poolTokenSupply, 48);
   assert.equal(data.solPerPoolToken, 1.25);
@@ -173,15 +180,15 @@ test("the Solana cache is independent of the quote cache and expires after five 
   assert.equal(first.status, "ok");
   assert.deepEqual(duplicate, first);
   assert.equal(rateLimited.status, "unavailable");
-  assert.equal(rpcCalls, 2);
+  assert.equal(rpcCalls, 3);
   time = 299_999;
   assert.deepEqual(await sources.pool(pool), first);
   assert.equal((await sources.gecko.price()).status, "unavailable");
   assert.equal(quoteCalls, 2);
-  assert.equal(rpcCalls, 2);
+  assert.equal(rpcCalls, 3);
   time += 1;
   const updated = await sources.pool(pool);
   assert.equal(updated.status, "ok");
   assert.notEqual(updated.fetchedAt, first.fetchedAt);
-  assert.equal(rpcCalls, 4);
+  assert.equal(rpcCalls, 6);
 });
