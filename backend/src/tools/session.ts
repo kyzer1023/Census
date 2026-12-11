@@ -48,6 +48,7 @@ const entry = (label: string, measure: MeasureId, unit: Unit): Metadata => ({ la
 
 export function createToolSession(profile: CompanyProfile, services: Services, containsSecret: (value: unknown) => boolean) {
   const documents = new Map<string, SecDocument>();
+  const extractions = new Map<string, { figure: InputFigure; match: FilingMatch }>();
   const figures = new Map<string, Figure>();
   const values = new Map<string, Rational>();
   const proofs = new Map<string, Proof>();
@@ -167,15 +168,22 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           const issuer = await resolveRegistrant(context);
           return "status" in issuer ? issuer : invalid;
         }
+        const citation = JSON.stringify([documentId, measure, unit, value, asOf, passage, datePassage]);
+        const existing = extractions.get(citation);
+        if (existing) {
+          context.figures.push(existing.figure);
+          return existing.match;
+        }
         try { decimal(value); } catch { return invalid; }
         const match = filingMatch(document.text, { value, asOf, passage, datePassage, measure, unit }, document.tables);
         const source = { id: documentId, url: document.url, title: document.title, publisher: "SEC EDGAR" };
         const reporter = measure === "net_sol_per_share_constant_price" ? profile.company.ticker : reportedBy;
-        addInput(context, {
+        const figure = addInput(context, {
           kind: "input", label, measure, unit, value, measuredAt: asOf, publishedAt: document.filingDate,
           sourceKind: "filing", source: { sourceId: documentId, url: document.url, passage, datePassage },
           reportedBy: typeof reporter === "string" ? reporter : undefined,
         }, source, { kind: "filing", match });
+        extractions.set(citation, { figure, match });
         return match;
       }
       case "coingecko_sol_price": {

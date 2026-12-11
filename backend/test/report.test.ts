@@ -118,35 +118,48 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.equal(isReport(withoutProvenance), false);
 });
 
-test("distinct findings badge each filing citation of the same registry figure", async () => {
+test("distinct DFDV findings reuse figures and badges for identical filing citations", async () => {
   const asOf = "2026-08-12";
   const model = new ScriptedModel((i, prior) => {
     if (i === 0) return [action("sec_fetch_document", { url: dfdvFilings.letter }),
       action("sec_fetch_document", { url: dfdvFilings.earnings })];
     const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
-    if (i === 2) return [
-      ...["Gross SOL and equivalents", "Issuer-reported SOL and equivalents"].map(label => action("sec_extract_figure", {
-        documentId, label, measure: "sol_holdings", unit: "SOL", value: "2311523", asOf,
+    if (i === 2) {
+      const august = {
+        documentId, measure: "sol_holdings", unit: "SOL", value: "2311523", asOf,
         passage: "August 12, 2026 (Q2’26 Update) 2,311,523",
-      })),
-      action("sec_extract_figure", {
-        documentId: (prior[1] as { data: { documentId: string } }).data.documentId,
-        label: "September SOL and equivalents", measure: "sol_holdings", unit: "SOL", value: "2549137", asOf: "2026-09-30",
+      };
+      const september = {
+        ...august, documentId: (prior[1] as { data: { documentId: string } }).data.documentId,
+        value: "2549137", asOf: "2026-09-30",
         passage: "Total SOL and SOL equivalents increased to 2,549,137 at September 30",
         datePassage: "increasing over 300% from August 12 through September 30, 2026.",
-      }),
-    ];
+      };
+      return [
+        action("sec_extract_figure", { ...august, label: "August gross SOL and equivalents" }),
+        action("sec_extract_figure", { ...september, label: "September gross SOL and equivalents" }),
+        action("sec_extract_figure", { ...august, label: "August issuer-reported SOL and equivalents" }),
+        action("sec_extract_figure", { ...september, label: "September issuer-reported SOL and equivalents" }),
+      ];
+    }
     return [action("submit_report", { insights: [
       { claim: "Gross holdings were {f1}.", measure: "sol_holdings", figureIds: ["f1"], period: { kind: "historical", dates: [asOf] } },
-      { claim: "Gross holdings rose from {f2} to {f3}.", measure: "sol_holdings", figureIds: ["f2", "f3"],
+      { claim: "Gross holdings rose from {f1} to {f2}.", measure: "sol_holdings", figureIds: ["f1", "f2"],
         period: { kind: "historical", dates: [asOf, "2026-09-30"] } },
     ] })];
   });
   const result = await runAgent({ profile: dfdvProfile(config), config, model, trigger: "on_demand",
     services: createServices(config, { fetch: replay, now: () => Date.parse("2026-12-10T19:34:05Z") }) });
   assert.equal(result.status, "completed");
-  assert.equal(result.report.insights.length, 2);
-  assert.deepEqual(Object.values(result.report.figures).filter(f => f.verification.status === "verified").map(f => f.id), ["f1", "f2", "f3"]);
+  assert.equal(isReport(result.report), true);
+  assert.deepEqual(result.report.insights.map(insight => insight.claim), [
+    "Gross holdings were 2,311,523 SOL.", "Gross holdings rose from 2,311,523 SOL to 2,549,137 SOL.",
+  ]);
+  const extractions = result.report.toolCalls.filter(call => call.function === "sec_extract_figure");
+  assert.deepEqual(extractions.map(call => call.figureIds), [["f1"], ["f2"], ["f1"], ["f2"]]);
+  assert.deepEqual(Object.values(result.report.figures).filter(f => f.verification.status === "verified").map(f => f.id), ["f1", "f2"]);
+  assert.equal(result.report.figures.f1.callId, extractions[0].id);
+  assert.equal(result.report.figures.f2.callId, extractions[1].id);
 });
 
 test("the DFDV net SPS finding publishes once even when equivalent citations have different figure IDs", async () => {
@@ -157,10 +170,10 @@ test("the DFDV net SPS finding publishes once even when equivalent citations hav
   const model = new ScriptedModel((i, prior) => {
     if (i === 0) return [action("sec_fetch_document", { url: dfdvFilings.letter })];
     const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
-    if (i === 1) return ["Net SPS growth", "Issuer's constant-price result"].map(label => action("sec_extract_figure", {
-      documentId, label, measure, unit: "percent", value: "22.8", asOf,
+    if (i === 1) return ["The August 12", "August 12"].map(start => action("sec_extract_figure", {
+      documentId, label: "Issuer's constant-price result", measure, unit: "percent", value: "22.8", asOf,
       passage: "The constant-price comparison uses SOL at $117.99 on both dates and deducts both the April 2030 and July 2030 convertible notes at outstanding principal. This produces approximately 22.8% SPS growth.",
-      datePassage: "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively.",
+      datePassage: start + " and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively.",
     }));
     assert.equal(i, 3, "A duplicate should not trigger a revision");
     return [action("submit_report", { insights: [kept, duplicate].map(claim => ({
@@ -172,6 +185,8 @@ test("the DFDV net SPS finding publishes once even when equivalent citations hav
   assert.equal(result.status, "completed");
   assert.equal(isReport(result.report), true);
   assert.deepEqual(result.report.insights.map(({ claim, figureIds }) => [claim, figureIds]), [[kept.replace("{f1}", "22.8%"), ["f1"]]]);
+  assert.deepEqual(result.report.toolCalls.filter(call => call.function === "sec_extract_figure").map(call => call.figureIds),
+    [["f1"], ["f2"]]);
   assert.equal(result.report.figures.f2, undefined);
   const [dropped] = result.report.droppedInsights;
   assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]), [[duplicate, "duplicate"]]);
