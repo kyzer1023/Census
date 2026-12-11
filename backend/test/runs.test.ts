@@ -148,3 +148,53 @@ test("scheduler starts DFDV first, runs sequentially, and aborts the active comp
   assert.equal(store.response(sample.company).lastRunError?.code, "run_timeout");
   assert.equal(scheduled.length, 1);
 });
+
+test("scheduled batches prioritize never-run companies, then rotate by the oldest run", async t => {
+  let clock = now;
+  const seen: string[] = [];
+  const services = createServices(config, { now: () => clock, fetch: async input => {
+    const url = String(input);
+    if (url.includes("/entities/list")) return Response.json([]);
+    if (url.includes("/companies/public_treasury/solana")) return Response.json({ companies: [
+      { symbol: "RECENT.US", name: "Recent", total_holdings: 30 },
+      { symbol: "OLDER.US", name: "Older", total_holdings: 20 },
+      { symbol: "NEVER.US", name: "Never", total_holdings: 10 },
+    ] });
+    return quote();
+  } });
+  const directory = createDirectory(config, services);
+  const store = await createStore(null);
+  for (const [id, offset] of [["recent-us", 1_000], ["older-us", 2_000]] as const) {
+    const at = new Date(now - offset).toISOString();
+    await store.finish(id, { startedAt: at, finishedAt: at, status: "failed",
+      error: { code: "llm_error", message: "Model error" }, unavailableTools: [] }, null);
+  }
+  const model: AgentModel = {
+    identity: successful.identity,
+    next(conversation) {
+      if (conversation.input.length === 1) seen.push(String(conversation.input[0].content));
+      return successful.next(conversation);
+    },
+  };
+  const runner = createRunner({ model, config, directory, services, store });
+  const callbacks: (() => void)[] = [];
+  let scheduled = Promise.withResolvers<void>();
+  const stop = startScheduler({ ...config, agentMaxCompanies: 2 }, directory, runner, {
+    setTimeout(callback) {
+      callbacks.push(callback);
+      scheduled.resolve();
+      return setTimeout(() => {}, 30_000);
+    },
+    clearTimeout,
+  });
+  t.after(stop);
+  for (const [i, name] of ["Never", "Older", "Recent"].entries()) {
+    clock += 1_000;
+    scheduled = Promise.withResolvers<void>();
+    callbacks[i]();
+    await scheduled.promise;
+    assert.deepEqual(seen.slice(i * 2), [
+      "Research DeFi Development Corp. and submit a report.", "Research " + name + " and submit a report.",
+    ]);
+  }
+});

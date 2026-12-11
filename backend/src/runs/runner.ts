@@ -53,6 +53,7 @@ export function createRunner(options: {
     return profile ? start(profile, trigger, signal) : { status: "not_found" };
   }
 
-  return { start, run, configured: model !== undefined };
+  const lastRunAt = (company: CompanyReportResponse["company"]) => store.response(company).lastRunAt;
+  return { start, run, lastRunAt, configured: model !== undefined };
 }
 export type Runner = ReturnType<typeof createRunner>;
