@@ -30,11 +30,17 @@ Open `http://localhost:8787/health`. The DFDV report is available immediately fr
 
 ## Research and verification
 
-CoinGecko supplies the SOL treasury directory, reported balances, historical balances, SOL per share, and the timestamped SOL/USD quote. The SEC tool finds filing passages for holdings and share counts. Solana RPC supplies the stake pool mint, epoch, and validator balances. The agent calculates derived figures with exact rational arithmetic and cites the tool results in each insight.
+Census verifies that each filing passage binds its value to the measurement date. It recomputes derived figures with exact rational arithmetic and requires the same measurement date for holdings and issuer-adjusted shares. The measure check distinguishes gross and net per-share figures. Only filing figures with a complete match and a record in Selina's registry receive the `verified` badge.
 
-Before Census publishes an insight, it checks the cited figures and calculations, compares dated CoinGecko and filing figures, distinguishes per-share measures, checks dates and staleness, and verifies the configured stake pool mint when applicable. Flags stay visible with their evidence. A failed check drops the affected insight. The report lists tool outages and keeps insights whose own inputs are available.
+CoinGecko supplies the directory through `/entities/list` and `/companies/public_treasury/solana`. Census reads balances and SOL per share from `/public_treasury/{id}`, dated balances and disclosure links from its `/transaction_history` endpoint, and timestamped SOL/USD quotes from `/simple/price`. The attribution is **Data provided by CoinGecko**.
 
-The DFDV fixture reproduces the decline from 0.0705 to 0.0633 gross SOL per adjusted share and attributes the separate 22.8% net increase at a constant SOL price to DFDV. The fixture uses recorded EDGAR, CoinGecko, and Solana responses. The verification criteria use provisional tolerances and staleness limits. The `verified` badge comes from Selina's manual registry. The agent publishes its results as checks.
+Census applies the provisional 2% relative-difference tolerance only to exact-date balances. An earlier balance remains visible with its date and gap, with corroboration marked unavailable. CoinGecko-implied shares also remain visible when calculable, with corroboration unavailable because their denominator and date are unconfirmed.
+
+The Solana pool check verifies the configured address, mint, and program owner. It reads the pool, validator list, and reserve at one finalized `getMultipleAccounts` slot and checks the current finalized epoch with `getEpochInfo`. Epoch lag flags the insight. Concentration measures use active and transient validator stake across the pool. Validator shares display as percentages and HHI displays as a 0–1 index.
+
+A check can pass, flag a caveat, fail, or report unavailable evidence. A failed check drops the affected insight. Flags and unavailable optional comparisons stay visible. Run-time checks stay frozen. Report routes re-evaluate current freshness from the original observation times with windows of 60 minutes each for price and RPC, 30 days for provider balances, and 120 days for current filing balances.
+
+Run `npm run agent:run -- dfdv --out report.json` from `backend/` with live credentials configured. To update the report served by a running backend, send `POST /admin/runs/dfdv` with the configured bearer token.
 
 ## Read reports
 
@@ -42,9 +48,9 @@ The DFDV fixture reproduces the decline from 0.0705 to 0.0633 gross SOL per adju
 | --- | --- |
 | `GET /health` | Listener status with no upstream requests. |
 | `GET /api/companies` | SOL treasury companies and their latest report summaries. |
-| `GET /api/companies/{id}/report` | Latest completed company report and latest run status. |
-| `GET /api/reports/dfdv` | The DFDV report and run status. |
-| `GET /api/insights` | Published insights across companies, with DFDV first. |
+| `GET /api/companies/{id}/report` | Latest completed company report, current freshness, and latest run status. |
+| `GET /api/reports/dfdv` | The DFDV report, current freshness, and run status. |
+| `GET /api/insights` | Published insights with current freshness across companies, with DFDV first. |
 | `POST /admin/runs/{id}` | Start an on-demand server run with the configured bearer token. |
 
 The read routes accept `HEAD` and cross-origin requests. The admin route is available only when `AGENT_ADMIN_TOKEN` is set and has no cross-origin access. The server keeps the last completed report during an active or failed run. It uses the DFDV fixture until the first DFDV run completes.
@@ -71,9 +77,9 @@ The scheduler starts a company batch when the configured backend starts and wait
 | `AGENT_MAX_COMPANIES` | `10` companies per scheduled batch, starting with DFDV. |
 | `AGENT_ADMIN_TOKEN` | Optional bearer token for the server trigger. |
 | `REPORT_STORE_DIR` | Optional writable directory for persisted reports and finished run state. The default store is in memory. |
-| `CROSS_SOURCE_TOLERANCE` | `0.02` relative difference. |
-| `STALE_PRICE_MINUTES`, `STALE_ONCHAIN_MINUTES` | `60` minutes each. |
-| `STALE_TREASURY_DAYS`, `STALE_FILING_DAYS` | `30` and `120` days. |
+| `CROSS_SOURCE_TOLERANCE` | `0.02` provisional relative-difference threshold for exact-date balances. |
+| `STALE_PRICE_MINUTES`, `STALE_ONCHAIN_MINUTES` | `60` minutes each from the provider quote time or finalized RPC read. |
+| `STALE_TREASURY_DAYS`, `STALE_FILING_DAYS` | `30` and `120` days from the provider or filing measurement date. |
 | `STATIC_DIR` | Optional path to an Expo web export. |
 
 Keep credentials in the backend environment. On a phone, use your computer's LAN address or the public API URL to reach the backend.
