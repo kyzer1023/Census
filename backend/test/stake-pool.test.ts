@@ -114,21 +114,44 @@ test("decodes the pool and ranks validators using active plus transient lamports
 test("a rejected epoch minimum falls back to the RPC's finalized epoch and preserves its separate slot", async () => {
   const config = parseConfig({});
   const fetch = solanaFetch();
-  const sources = createServices(config, { fetch: async (input, init) => {
-    const { method, params } = JSON.parse(String(init?.body));
-    if (method !== "getEpochInfo") return fetch(input, init);
-    if (params[0].minContextSlot !== undefined) {
-      return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32016, message: "Minimum context slot not reached" } });
-    }
-    assert.deepEqual(params, [{ commitment: "finalized" }]);
-    return Response.json({ jsonrpc: "2.0", id: 1, result: { absoluteSlot: 1231, epoch: 999 } });
-  } });
-  const result = await sources.pool(pool);
+  for (const [epoch, slotIndex, status] of [
+    [999, 96, "current"], [999, 97, "unavailable"], [999, 98, "unavailable"],
+    [999, undefined, "unavailable"], [1000, 97, "lagging"],
+  ] as const) {
+    const sources = createServices(config, { fetch: async (input, init) => {
+      const { method, params } = JSON.parse(String(init?.body));
+      if (method !== "getEpochInfo") return fetch(input, init);
+      if (params[0].minContextSlot !== undefined) {
+        return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32016, message: "Minimum context slot not reached" } });
+      }
+      assert.deepEqual(params, [{ commitment: "finalized" }]);
+      return Response.json({ jsonrpc: "2.0", id: 1, result: { absoluteSlot: 1231, epoch, slotIndex, slotsInEpoch: 100 } });
+    } });
+    const result = await sources.pool(pool);
+    assert.equal(result.status, "ok");
+    assert.equal(result.data.epochStatus, status);
+    assert.equal(result.data.currentEpoch, epoch);
+    assert.equal(result.data.epochInfoSlot, 1231);
+    assert.equal(result.data.slot, 1234);
+  }
+});
+
+test("per-validator stake records reproduce all pool concentration inputs", async () => {
+  const result = await createServices(parseConfig({}), { fetch: solanaFetch() }).pool(pool);
   assert.equal(result.status, "ok");
-  assert.equal(result.data.epochStatus, "current");
-  assert.equal(result.data.currentEpoch, 999);
-  assert.equal(result.data.epochInfoSlot, 1231);
-  assert.equal(result.data.slot, 1234);
+  const { validatorStakes, concentration } = result.data;
+  assert.equal(validatorStakes.length, 12);
+  assert.deepEqual(validatorStakes.find(row => row.voteAccount === result.data.topValidators[0].voteAccount), {
+    voteAccount: result.data.topValidators[0].voteAccount, activeLamports: "10000000000", transientLamports: "2000000000", status: 0,
+  });
+  assert.equal(validatorStakes.filter(row => row.status === 1).length, 1);
+  const stakes = validatorStakes.map(row => BigInt(row.activeLamports) + BigInt(row.transientLamports))
+    .sort((left, right) => left > right ? -1 : left < right ? 1 : 0);
+  const total = Number(stakes.reduce((sum, stake) => sum + stake, 0n));
+  const shares = stakes.map(stake => Number(stake) / total);
+  assert.equal(concentration.topValidatorShare, shares[0]);
+  assert.ok(Math.abs(concentration.top5Share - shares.slice(0, 5).reduce((sum, share) => sum + share, 0)) < 1e-12);
+  assert.equal(concentration.hhi, shares.reduce((sum, share) => sum + share ** 2, 0));
 });
 
 test("reads the reserve balance when updated validator stake exceeds the recorded pool total", async () => {

@@ -34,7 +34,7 @@ Census verifies that each filing passage binds its value to the measurement date
 
 CoinGecko supplies the directory through `/entities/list` and `/companies/public_treasury/solana`. Census reads balances and SOL per share from `/public_treasury/{id}`, dated balances and disclosure links from its `/transaction_history` endpoint, and timestamped SOL/USD quotes from `/simple/price`. The attribution is **Data provided by CoinGecko**.
 
-Census applies the provisional 2% relative-difference tolerance only to exact-date balances. An earlier balance remains visible with its date and gap, with corroboration marked unavailable. CoinGecko-implied shares also remain visible when calculable, with corroboration unavailable because their denominator and date are unconfirmed.
+Census applies the provisional 2% relative-difference tolerance only to exact-date balances. When corroboration is unavailable because the only record is earlier, the summary says "CoinGecko's record is dated N days earlier." The gap runs from CoinGecko's record date to the filing's measurement date. The issuer's underlying measurement date may differ from CoinGecko's record date. CoinGecko-implied shares remain visible when calculable, with corroboration unavailable because their denominator and date are unconfirmed.
 
 The Solana pool check verifies the configured address, mint, and program owner. It reads the pool, validator list, and reserve at one finalized `getMultipleAccounts` slot and checks the current finalized epoch with `getEpochInfo`. Epoch lag flags the insight. Concentration measures use active and transient validator stake across the pool. Validator shares display as percentages and HHI displays as a 0–1 index.
 

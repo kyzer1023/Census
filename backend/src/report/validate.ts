@@ -13,6 +13,7 @@ const tool = (value: unknown) => member(value, ["sec_filing", "coingecko_treasur
 const outcome = (value: unknown) => member(value, ["pass", "flag", "fail", "unavailable"]);
 const id = (value: unknown): value is string => typeof value === "string" && /^f[1-9]\d*$/.test(value);
 const decimal = (value: unknown) => text(value) && /^-?\d+(?:\.\d+)?$/.test(value);
+const lamports = (value: unknown) => text(value) && /^\d+$/.test(value);
 const https = (value: unknown) => text(value) && /^https:\/\/[^/?#\s@]+(?:\/[^?#\s]*)?$/.test(value);
 
 export const isInstant = (value: unknown): value is string =>
@@ -56,7 +57,10 @@ function isCheck(value: unknown): value is InsightReport["insights"][number]["ch
         (row.limitMinutes === null || finite(row.limitMinutes)) && typeof row.matches === "boolean");
     case "pool_identity":
       return Array.isArray(evidence.accounts) && evidence.accounts.every(row => isRecord(row) &&
-        text(row.poolAddress) && text(row.expectedMint) && text(row.mint) && finite(row.epoch) && isInstant(row.readAt));
+        text(row.poolAddress) && text(row.expectedMint) && text(row.mint) && finite(row.epoch) && isInstant(row.readAt) &&
+        (row.validatorStakes === undefined || (Array.isArray(row.validatorStakes) && row.validatorStakes.every(stake =>
+          isRecord(stake) && text(stake.voteAccount) && lamports(stake.activeLamports) && lamports(stake.transientLamports) &&
+          typeof stake.status === "number" && Number.isInteger(stake.status) && stake.status >= 0 && stake.status <= 255))));
     default:
       return false;
   }

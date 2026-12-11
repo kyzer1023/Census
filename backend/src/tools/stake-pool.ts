@@ -64,10 +64,14 @@ function decodeValidators(bytes: Buffer) {
 
   return Array.from({ length: count }, (_, index) => {
     const offset = 9 + index * 73;
+    const activeLamports = bytes.readBigUInt64LE(offset);
+    const transientLamports = bytes.readBigUInt64LE(offset + 8);
     return {
       voteAccount: encodePublicKey(bytes.subarray(offset + 41, offset + 73)),
-      lamports: bytes.readBigUInt64LE(offset) + bytes.readBigUInt64LE(offset + 8),
-      active: bytes[offset + 40] === 0,
+      activeLamports,
+      transientLamports,
+      lamports: activeLamports + transientLamports,
+      status: bytes[offset + 40],
     };
   });
 }
@@ -147,7 +151,10 @@ export async function readStakePool(
       reserveSol: reserveAccount.lamports / lamportsPerSol,
       reserveLamports: reserveAccount.lamports,
       validatorCount: ranked.length,
-      activeValidatorCount: ranked.filter(({ active, lamports }) => active && lamports > 0n).length,
+      activeValidatorCount: ranked.filter(({ status, lamports }) => status === 0 && lamports > 0n).length,
+      validatorStakes: ranked.map(({ voteAccount, activeLamports, transientLamports, status }) => ({
+        voteAccount, activeLamports: activeLamports.toString(), transientLamports: transientLamports.toString(), status,
+      })),
       concentration: {
         topValidatorShare: stakeShare(ranked[0].lamports),
         top5Share: stakeShare(top5Stake),
@@ -182,10 +189,17 @@ export async function readStakePool(
     if (!isRecord(result) || typeof result.epoch !== "number" || !Number.isSafeInteger(result.epoch) ||
       result.epoch < lastUpdateEpoch || typeof result.absoluteSlot !== "number" ||
       !Number.isSafeInteger(result.absoluteSlot) || result.absoluteSlot < minimum) throw new SourceError("invalid_response");
-    return { epoch: result.epoch, slot: result.absoluteSlot };
+    const { absoluteSlot, epoch, slotIndex, slotsInEpoch } = result;
+    const coversPoolSlot = absoluteSlot >= slot ||
+      (typeof slotIndex === "number" && Number.isSafeInteger(slotIndex) && slotIndex >= 0 &&
+        typeof slotsInEpoch === "number" && Number.isSafeInteger(slotsInEpoch) &&
+        slot - absoluteSlot < slotsInEpoch - slotIndex);
+    return { epoch, slot: absoluteSlot, coversPoolSlot };
   }, deps);
-  const currentEpoch = epochInfo.status === "ok" ? epochInfo.data.epoch : null;
-  const epochInfoSlot = epochInfo.status === "ok" ? epochInfo.data.slot : null;
-  const epochStatus = currentEpoch === null ? "unavailable" : currentEpoch > lastUpdateEpoch ? "lagging" : "current";
+  const observation = epochInfo.status === "ok" ? epochInfo.data : null;
+  const currentEpoch = observation?.epoch ?? null;
+  const epochInfoSlot = observation?.slot ?? null;
+  const epochStatus = observation && observation.epoch > lastUpdateEpoch ? "lagging"
+    : observation?.coversPoolSlot ? "current" : "unavailable";
   return { ...reading, data: { ...reading.data, currentEpoch, epochStatus, epochInfoSlot } } as const;
 }

@@ -43,7 +43,7 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.deepEqual([augustShares, septemberShares].map(row => [
     row.outcome, row.basis, row.reason, report.figures[row.otherFigureId!].measure,
   ]), Array.from({ length: 2 }, () => ["unavailable", "none", "unknown_denominator", "implied_share_count"]));
-  assert.match(cross.summary, /SOL holdings \(2026-09-30\).*earlier balance/);
+  assert.match(cross.summary, /SOL holdings \(2026-09-30\).*CoinGecko's record is dated 2 days earlier/);
   assert.match(cross.summary, /Adjusted common shares \(2026-09-30\).*denominator/);
   assert.equal(net.reportedBy, "DFDV");
   assert.equal(net.measure, "net_sol_per_share_constant_price");
@@ -56,6 +56,7 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   const [december] = dollarsCross.evidence.comparisons;
   assert.deepEqual([december.filingDate, december.otherDate, december.gapDays, december.reason, december.differenceFigureId],
     ["2026-12-04", "2026-11-02", 32, "earlier_record_only", undefined]);
+  assert.match(dollarsCross.summary, /CoinGecko's record is dated 32 days earlier/);
   assert.match(pool.claim, /100%/);
   const identity = pool.checks.find(check => check.check === "pool_identity");
   assert.equal(identity?.outcome, "pass");
@@ -70,6 +71,16 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   ]);
   assert.deepEqual(pool.figureIds.map(id => [report.figures[id].unit, report.figures[id].display]),
     [["fraction", "100%"], ["fraction", "100%"], ["index", "1.00"]]);
+  assert.ok(account.validatorStakes?.length);
+  const stakes = account.validatorStakes.map(validator => BigInt(validator.activeLamports) + BigInt(validator.transientLamports))
+    .sort((left, right) => left > right ? -1 : left < right ? 1 : 0);
+  const total = Number(stakes.reduce((sum, stake) => sum + stake, 0n));
+  const recomputed = [
+    Number(stakes[0]) / total,
+    Number(stakes.slice(0, 5).reduce((sum, stake) => sum + stake, 0n)) / total,
+    stakes.reduce((sum, stake) => sum + (Number(stake) / total) ** 2, 0),
+  ];
+  assert.deepEqual(pool.figureIds.map(id => Number(report.figures[id].value)), recomputed);
   const registryTuples = [
     ["sol_holdings", "2026-08-12", "2311523"],
     ["sol_holdings", "2026-09-30", "2549137"],

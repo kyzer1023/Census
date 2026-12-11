@@ -126,6 +126,7 @@ export interface PoolIdentity {
   validatorList: string;
   reserveStake: string;
   validatorStakeLamports: string;
+  validatorStakes?: { voteAccount: string; activeLamports: string; transientLamports: string; status: number }[];
   reserveLamports: number;
   readAt: IsoDateTime;
 }

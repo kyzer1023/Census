@@ -245,7 +245,8 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           [entry(topFiveValidatorShare.label, "pool_validator_concentration", "fraction"), pool.concentration.top5Share],
           [entry("Validator concentration (HHI)", "pool_validator_concentration", "index"), pool.concentration.hhi],
         ] as const;
-        for (const [fields, value] of readings) apiInput(context, fields, value, timing, link, {}, account);
+        const evidence = { ...account, validatorStakes: pool.validatorStakes };
+        for (const [fields, value] of readings) apiInput(context, fields, value, timing, link, {}, evidence);
         return account;
       }
       case "calculate": {

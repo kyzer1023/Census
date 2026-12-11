@@ -302,10 +302,14 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
 
     const outcome = comparisons.some(row => row.outcome === "flag") ? "flag" :
       comparisons.some(row => row.outcome === "pass") ? "pass" : "unavailable";
-    const unavailable = comparisons.flatMap(({ filingFigureId, filingDate, reason }) => reason
-      ? [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate +
-        ") was unavailable because " + comparisonReasons[reason]]
-      : []);
+    const unavailable = comparisons.flatMap(({ filingFigureId, filingDate, gapDays, reason }) => {
+      if (!reason) return [];
+      const why = reason === "earlier_record_only" && gapDays !== undefined
+        ? "CoinGecko's record is dated " + gapDays + (gapDays === 1 ? " day earlier" : " days earlier")
+        : comparisonReasons[reason];
+      return [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate +
+        ") corroboration was unavailable because " + why];
+    });
     const headline = outcome === "flag" ? "An exact-date CoinGecko balance differs from the filing beyond the tolerance. " +
       "The sources may differ in measurement date or holdings perimeter."
       : outcome === "pass" ? "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance."
@@ -321,7 +325,7 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
 }
 
 const comparisonReasons: Record<NonNullable<CrossSourceComparison["reason"]>, string> = {
-  earlier_record_only: "only an earlier balance was available",
+  earlier_record_only: "only an earlier provider record was available",
   no_record: "no provider record was available",
   conflicting_records: "provider records disagree for the same date",
   unknown_denominator: "CoinGecko's share denominator and its date are unconfirmed",

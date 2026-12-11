@@ -143,7 +143,7 @@
             "f24",
             "f4"
           ],
-          "summary": "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance. SOL holdings (2026-09-30) was unavailable because only an earlier balance was available. Adjusted common shares (2026-08-12) was unavailable because CoinGecko's share denominator and its date are unconfirmed. Adjusted common shares (2026-09-30) was unavailable because CoinGecko's share denominator and its date are unconfirmed.",
+          "summary": "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance. SOL holdings (2026-09-30) corroboration was unavailable because CoinGecko's record is dated 2 days earlier. Adjusted common shares (2026-08-12) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed. Adjusted common shares (2026-09-30) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [
@@ -336,7 +336,7 @@
             "f6",
             "f25"
           ],
-          "summary": "CoinGecko corroboration was unavailable. SOL holdings (2026-12-04) was unavailable because only an earlier balance was available.",
+          "summary": "CoinGecko corroboration was unavailable. SOL holdings (2026-12-04) corroboration was unavailable because CoinGecko's record is dated 32 days earlier.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [
@@ -466,6 +466,14 @@
                 "validatorStakeLamports": "2179973865824235",
                 "reserveLamports": 48396510876,
                 "readAt": "2026-12-10T19:34:04.473Z",
+                "validatorStakes": [
+                  {
+                    "voteAccount": "2iWXwF2Q5W6o7yntV2mkbxncB4rYHnX61y3NU8a8EFMJ",
+                    "activeLamports": "2179973865824235",
+                    "transientLamports": "0",
+                    "status": 0
+                  }
+                ],
                 "expectedMint": "sctmB7GPi5L2Q5G9tUSzXvhZ4YiDMEGcRov9KfArQpx"
               }
             ]
