@@ -134,6 +134,25 @@ test("a respectively sentence still requires the citation to name its date", () 
   assert.equal(filingMatch(filing, { ...quote, passage: filing }).dateBound, true);
 });
 
+test("dated outstanding share clauses bind within a row that separately lists redeemable shares", () => {
+  const september = "61,438,645 shares issued and 57,061,210 outstanding as of September 30, 2026";
+  const december = "43,744,207 shares issued and outstanding as of December 31, 2025";
+  const row = "Class A common stock, $0.001 par value; 800,000,000 shares authorized; " +
+    september + " and " + december +
+    " (excluding 3,674,008 and 0 shares subject to possible redemption as of September 30, 2026 and December 31, 2025, respectively)";
+  const tables = [[row]];
+  for (const [passage, value, asOf] of [
+    [september, "57061210", "2026-09-30"], [december, "43744207", "2025-12-31"],
+  ]) {
+    const claim = { passage, asOf, value, unit: "shares" as const };
+    assert.equal(filingMatch(row, claim, tables).dateBound, true);
+    assert.equal(filingMatch(row, { ...claim, asOf: asOf === "2026-09-30" ? "2025-12-31" : "2026-09-30" }, tables).dateBound, false);
+  }
+  assert.equal(filingMatch(row, {
+    passage: row, value: "43744207", asOf: "2026-09-30", unit: "shares",
+  }, tables).dateBound, false);
+});
+
 test("SEC rejects URLs outside its allowlist before sending a request, and never follows redirects", async () => {
   const accessed: string[] = [];
   const session = createToolSession(dfdvProfile(config), createServices(config, {

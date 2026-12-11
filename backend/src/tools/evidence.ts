@@ -15,6 +15,7 @@ const datePattern = new RegExp("\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(" + months.joi
   ") (\\d{1,2})(?:,? (\\d{4}))?)(?!\\d)", "gi");
 const quarterLabel = /\bQ[1-4](?:['’]\d{2}|\s+\d{4})\b/gi;
 const dateConnector = /^(?:[,\s-]|and\b|through\b|to\b|versus\b|vs\.?\b)+$/i;
+const shareDateConnector = /^\s+(?:shares\s+)?(?:issued and\s+)?outstanding as of\s+$/i;
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 
 function datesIn(text: string) {
@@ -93,6 +94,10 @@ export function filingMatch(text: string, claim: {
   const segments = sentences.segment(normalized);
   const dateBound = cited.some(({ span, amounts }) => amounts.some(amount => {
     if (!matches(amount)) return false;
+    const [explicitDate] = citedDates;
+    const amountEnd = amount.end - span.start;
+    if (unit === "shares" && citedDates.length === 1 && explicitDate.date === asOf &&
+      shareDateConnector.test(passage.slice(amountEnd, explicitDate.start))) return true;
     const local = amounts.filter(other => other.format === amount.format);
     const segment = segments.containing(amount.start);
     const context = segment?.segment ?? passage;
