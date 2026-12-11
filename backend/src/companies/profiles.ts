@@ -5,7 +5,7 @@ import { DFDVSOL_MINT } from "../tools/solana-addresses.ts";
 export interface CompanyProfile {
   company: CompanyRef;
   filingHints?: string[];
-  stakePool?: { address: string; mint: string; programId: string };
+  stakePool?: { name?: string; address: string; mint: string; programId: string };
 }
 
 export const companyIdPattern = /^[a-z0-9][a-z0-9_-]{0,100}$/;
@@ -25,6 +25,7 @@ export function dfdvProfile(config: Pick<Config, "stakePoolAddress">): CompanyPr
     company: dfdvCompany,
     filingHints: Object.values(dfdvFilings),
     stakePool: {
+      name: "dfdvSOL",
       address: config.stakePoolAddress, mint: DFDVSOL_MINT, programId: "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY",
     },
   };

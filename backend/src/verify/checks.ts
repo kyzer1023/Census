@@ -25,13 +25,13 @@ type FixedDefinition = {
 const fixedDefinitions: Partial<Record<MeasureId, FixedDefinition>> = {
   gross_sol_per_adjusted_share: {
     operands: [
-      { measure: "sol_holdings", sources: ["filing"], missing: "Gross SOL per adjusted share requires an issuer filing's SOL holdings." },
+      { measure: "sol_holdings", sources: ["filing"], missing: "Gross SOL per issuer share requires SOL holdings from an issuer filing." },
       { measure: "adjusted_common_shares", sources: ["filing"],
-        missing: "Gross SOL per adjusted share requires an issuer filing's adjusted common shares denominator." },
+        missing: "Gross SOL per issuer share requires a share count from an issuer filing." },
     ],
     timing: "same_measurement_date",
     formula: "left / right",
-    wrongResult: "The calculation must divide SOL holdings by adjusted common shares.",
+    wrongResult: "The calculation must divide SOL holdings by the issuer share count.",
   },
   implied_share_count: {
     operands: [
@@ -103,7 +103,7 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
           else if (!left) reason = definition.operands[0].missing;
           else if (figure.inputs.length !== 2) reason = "The measure requires exactly its two source inputs.";
           else if (definition.timing === "same_measurement_date" && left.measuredAt !== right.measuredAt) {
-            reason = "The holdings and adjusted common shares have different measurement dates.";
+            reason = "The holdings and issuer share count have different measurement dates.";
           } else if (definition.timing === "same_provider_call" && left.callId !== right.callId) {
             reason = "CoinGecko's holdings and SOL per share must come from the same tool call.";
           } else {
@@ -129,9 +129,14 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
     }
     if (reason) mismatches.push({ figureId: figure.id, reason });
   }
+  const summary = mismatches.length ? "A cited input or calculation did not match its evidence."
+    : figures.some(figure => figure.kind === "derived") ? "The cited inputs and calculations matched their evidence."
+    : figures.every(figure => figure.kind === "input" && figure.sourceKind === "filing")
+      ? "The cited filing passages contain the values and dates. No calculation was repeated."
+      : "The cited input values matched their sources. No calculation was repeated.";
   return {
     check: "source_recomputation", outcome: mismatches.length ? "fail" : "pass",
-    summary: mismatches.length ? "A cited input or calculation did not match its evidence." : "The cited inputs and calculations matched their evidence.",
+    summary,
     figureIds: figures.map(figure => figure.id), evidence: { mismatches },
   };
 }
@@ -173,12 +178,15 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
     (cited[index].measure !== "coingecko_sol_per_share" || ageMinutes(cited[index].measuredAt, at) === null)) ?? false;
   const outcome = unavailableCurrent ? "unavailable" : current?.outcome ?? (inputs.some(input => input.ageMinutes !== null && !input.matches) ? "fail"
     : inputs.some(input => input.ageMinutes === null) ? "unavailable" : "pass");
-  const summary = outcome === "unavailable" ? "Some input measurement times were missing, invalid or in the future."
+  const unconfirmedDate = current && cited.some(figure => figure.measure === "coingecko_sol_per_share")
+    ? "CoinGecko's effective date for SOL per share is unconfirmed, so its freshness could not be evaluated." : "";
+  const timingSummary = outcome === "unavailable"
+    ? unavailableCurrent || !unconfirmedDate ? "Some input measurement times were missing, invalid or in the future." : ""
     : period.kind === "historical"
       ? outcome === "pass" ? "The inputs match the stated historical measurement dates." : "Some inputs fall outside the stated historical dates."
       : outcome === "pass" ? "All input measurement times meet their staleness limits." : "Some input measurement times fall outside their staleness limits.";
   const check: Extract<CheckResult, { check: "staleness" }> = {
-    check: "staleness", outcome, summary,
+    check: "staleness", outcome, summary: [timingSummary, unconfirmedDate].filter(Boolean).join(" "),
     figureIds: inputs.map(input => input.figureId), evidence: { inputs },
   };
   return { check, unavailableCurrent };
@@ -314,11 +322,14 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
       "The sources may differ in measurement date or holdings perimeter."
       : outcome === "pass" ? "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance."
         : "CoinGecko corroboration was unavailable.";
+    const disclosure = comparisons.some(row => row.outcome === "pass" && row.basis === "exact_date" && row.disclosureUrl)
+      ? ["A matching exact-date CoinGecko record cites a disclosure, so the comparison corroborates transcription. The record offers no independent measurement."]
+      : [];
     return {
       check: "cross_source", outcome,
       figureIds: [...new Set(comparisons.flatMap(row =>
         [row.filingFigureId, row.otherFigureId, row.differenceFigureId].filter(id => id !== undefined)))],
-      summary: [headline, ...unavailable.map(detail => detail + ".")].join(" "),
+      summary: [headline, ...disclosure, ...unavailable.map(detail => detail + ".")].join(" "),
       evidence: { tolerance: criteria.crossSourceTolerance, comparisons, unavailableTools: [...unavailableTools] },
     };
   };

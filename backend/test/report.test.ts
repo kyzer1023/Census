@@ -27,6 +27,9 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.deepEqual(report.unavailableTools, []);
   const [gross, net, dollars, pool] = report.insights;
   const figures = gross.figureIds.map(id => report.figures[id]);
+  assert.equal(gross.measureLabel, "Gross SOL per issuer share");
+  assert.match(gross.claim, /gross SOL per adjusted share/);
+  for (const figure of figures.slice(2, 6)) assert.match(figure.label, /adjusted/);
   assert.deepEqual(figures.slice(0, 4).map(figure => figure.value), ["2311523", "2549137", "32800000", "40300000"]);
   assert.deepEqual(figures.slice(4).map(figure => figure.display), ["0.0705", "0.0633", "-10.24%", "10.28%", "22.87%"]);
   const cross = gross.checks.find(check => check.check === "cross_source");
@@ -44,12 +47,16 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
     row.outcome, row.basis, row.reason, report.figures[row.otherFigureId!].measure,
   ]), Array.from({ length: 2 }, () => ["unavailable", "none", "unknown_denominator", "implied_share_count"]));
   assert.match(cross.summary, /SOL holdings \(2026-09-30\).*CoinGecko's record is dated 2 days earlier/);
-  assert.match(cross.summary, /Adjusted common shares \(2026-09-30\).*denominator/);
+  assert.match(cross.summary, /Issuer share count \(2026-09-30\).*denominator/);
+  assert.match(cross.summary, /CoinGecko.*cites a disclosure.*corroborates transcription/);
   assert.equal(net.reportedBy, "DFDV");
   assert.equal(net.measure, "net_sol_per_share_constant_price");
   assert.match(net.claim, /rose 22.8%/);
   const reportNet = report.figures[net.figureIds[0]];
   assert.ok(reportNet.kind === "input" && reportNet.source.passage?.includes("$117.99"));
+  const netCheck = net.checks.find(check => check.check === "source_recomputation");
+  assert.equal(netCheck?.outcome, "pass");
+  assert.equal(netCheck.summary, "The cited filing passages contain the values and dates. No calculation was repeated.");
   assert.match(dollars.claim, /CoinGecko/);
   const dollarsCross = dollars.checks.find(check => check.check === "cross_source");
   assert.equal(dollarsCross?.outcome, "unavailable");
@@ -58,6 +65,9 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
     ["2026-12-04", "2026-11-02", 32, "earlier_record_only", undefined]);
   assert.match(dollarsCross.summary, /CoinGecko's record is dated 32 days earlier/);
   assert.match(pool.claim, /100%/);
+  assert.match(pool.claim, /dfdvSOL.*HHI was 1\.00, the maximum possible concentration/);
+  assert.equal(report.sources.find(source => pool.sourceIds.includes(source.id))?.title, "dfdvSOL stake pool account");
+  assert.match(report.figures[pool.figureIds[2]].label, /HHI.*0 to 1.*maximum/);
   const identity = pool.checks.find(check => check.check === "pool_identity");
   assert.equal(identity?.outcome, "pass");
   assert.match(identity.summary, /current finalized epoch was unavailable/);
@@ -102,6 +112,7 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
     }, document.data.tables), { passageFound: true, valueFound: true, dateFound: true, dateBound: true });
   }
   assert.deepEqual(tuples, new Set(registryTuples.map(tuple => JSON.stringify(tuple))));
+  assert.equal(badged.length, registryTuples.length);
   const withoutProvenance = structuredClone(stored);
   delete withoutProvenance.figures[gross.figureIds[0]];
   assert.equal(isReport(withoutProvenance), false);
@@ -456,7 +467,6 @@ test("the same runtime researches a second company and shows implied shares with
     identity: scripted.identity,
     next(conversation) {
       assert.match(conversation.instructions, /issuer's exact share basis in each share input label and each claim/);
-      assert.match(conversation.instructions, /source's holdings perimeter in the label and claim/);
       assert.match(conversation.instructions, /Avoid repeating a unit after a placeholder that displays it/);
       return scripted.next(conversation);
     },
@@ -468,6 +478,7 @@ test("the same runtime researches a second company and shows implied shares with
   assert.equal(result.report.insights[0].claim, "Gross SOL per adjusted share was 2.5.");
   const cross = result.report.insights[0].checks.find(check => check.check === "cross_source");
   assert.equal(cross?.outcome, "pass");
+  assert.doesNotMatch(cross.summary, /cites a disclosure/);
   assert.equal(cross.evidence.comparisons.length, 2);
   const shares = cross.evidence.comparisons[1].otherFigureId;
   assert.ok(shares);
@@ -491,6 +502,61 @@ test("the same runtime researches a second company and shows implied shares with
   assert.equal(input.publishedAt, "2026-11-12");
 });
 
+test("the agent receives citation-bound holdings qualifiers and named-pool HHI instructions", async () => {
+  let instructions = "";
+  const model: AgentModel = {
+    identity: { provider: "Census", model: "scripted" },
+    async next(conversation) {
+      instructions = conversation.instructions;
+      return { output: [], text: "" };
+    },
+  };
+  await runAgent({ config, profile: dfdvProfile(config), model,
+    services: createServices(config, { fetch: replay }), trigger: "on_demand" });
+  assert.match(instructions, /holdings perimeter qualifier.*only when the cited passage or datePassage states it/);
+  assert.match(instructions, /Otherwise use the source's plain wording/);
+  assert.match(instructions, /Name the pool's token.*HHI.*0 to 1.*1\.00 means maximum concentration/);
+  assert.match(instructions, /Use a figure placeholder for the HHI value/);
+  assert.match(instructions, /"name":"dfdvSOL"/);
+});
+
+test("issuer share measure labels preserve a basic-share claim and figure labels", async () => {
+  const shares = "As of September 30, 2026, the company had 80 basic common shares outstanding.";
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: source })];
+    const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+    if (i === 1) return [
+      action("sec_extract_figure", { documentId, label: "SOL holdings", measure: "sol_holdings", unit: "SOL",
+        value: "200", asOf, passage }),
+      action("sec_extract_figure", { documentId, label: "Basic common shares", measure: "adjusted_common_shares",
+        unit: "shares", value: "80", asOf, passage: shares }),
+    ];
+    if (i === 3) return [action("calculate", { label: "Gross SOL per basic common share",
+      measure: "gross_sol_per_adjusted_share", unit: "SOL_per_share", expression: "sol / shares",
+      inputs: { sol: "f1", shares: "f2" } })];
+    const period = { kind: "historical", dates: [asOf] };
+    return [action("submit_report", { insights: [
+      { claim: "Basic common shares outstanding totaled {f2}.", measure: "adjusted_common_shares", figureIds: ["f2"], period },
+      { claim: "Gross SOL per basic common share was {f3}.", measure: "gross_sol_per_adjusted_share", figureIds: ["f3"], period },
+    ] })];
+  });
+  const upstream = otherFetch();
+  const services = createServices(config, { now: () => now, fetch: (input, init) => String(input) === source
+    ? Promise.resolve(new Response(`<title>Sample filing</title><p>${passage}</p><p>${shares}</p>`)) : upstream(input, init) });
+  const result = await runAgent({ config, profile: other, model, services, trigger: "on_demand" });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(({ measure, measureLabel, claim }) => [measure, measureLabel, claim]), [
+    ["adjusted_common_shares", "Issuer share count", "Basic common shares outstanding totaled 80."],
+    ["gross_sol_per_adjusted_share", "Gross SOL per issuer share", "Gross SOL per basic common share was 2.5."],
+  ]);
+  assert.deepEqual(result.report.insights.map(insight => insight.checks.find(check => check.check === "measure_distinction")?.summary), [
+    "The insight identifies its measure as Issuer share count.",
+    "The insight identifies its measure as Gross SOL per issuer share.",
+  ]);
+  assert.equal(result.report.figures.f2.label, "Basic common shares");
+  assert.equal(result.report.figures.f3.label, "Gross SOL per basic common share");
+});
+
 test("source disagreement and mixed per-share measures remain published with evidence", async () => {
   const result = await runAgent({ config, profile: other, model: oneCompanyModel({ variant: "compare" }),
     services: createServices(config, { fetch: otherFetch(250), now: () => now }), trigger: "schedule" });
@@ -508,6 +574,8 @@ test("source disagreement and mixed per-share measures remain published with evi
   const recency = perShare?.checks.find(check => check.check === "staleness");
   assert.equal(recency?.outcome, "unavailable");
   assert.equal(recency.evidence.inputs[0].ageMinutes, null);
+  assert.match(recency.summary, /CoinGecko's effective date for SOL per share is unconfirmed/);
+  assert.doesNotMatch(recency.summary, /missing|invalid|future/);
   assert.deepEqual(result.report.droppedInsights.map(item =>
     item.checks?.find(check => check.outcome === "fail")?.check), ["staleness", "measure_distinction"]);
 });
@@ -679,8 +747,8 @@ test("gross SOL per adjusted share rejects mismatched dates and CoinGecko-implie
   assert.equal(result.report.insights.length, 1);
   assert.deepEqual(result.report.droppedInsights.map(insight =>
     insight.checks?.find(check => check.check === "source_recomputation")?.evidence.mismatches[0].reason), [
-    "The holdings and adjusted common shares have different measurement dates.",
-    "Gross SOL per adjusted share requires an issuer filing's adjusted common shares denominator.",
+    "The holdings and issuer share count have different measurement dates.",
+    "Gross SOL per issuer share requires a share count from an issuer filing.",
   ]);
 });
 

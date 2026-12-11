@@ -8,8 +8,8 @@ export const topFiveValidatorShare = {
 
 export const measureLabels: Record<MeasureId, string> = {
   sol_holdings: "SOL holdings",
-  adjusted_common_shares: "Adjusted common shares",
-  gross_sol_per_adjusted_share: "Gross SOL per adjusted share",
+  adjusted_common_shares: "Issuer share count",
+  gross_sol_per_adjusted_share: "Gross SOL per issuer share",
   net_sol_per_share_constant_price: "Company-reported net SOL per share at a constant SOL price",
   coingecko_sol_per_share: "CoinGecko-reported SOL per share",
   implied_share_count: "CoinGecko-implied share count",

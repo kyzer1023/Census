@@ -93,7 +93,7 @@ export function benchmarkModel(poolAddress: string) {
     };
     const pool = {
       claim: f(10, 2) ? "Across the dfdvSOL pool, the top validator accounted for {" + f(10, 2) +
-        "} of stake, the top-five validator share was {" + f(10, 3) + "}, and HHI was {" + f(10, 4) + "}."
+        "} of stake, the top-five validator share was {" + f(10, 3) + "}, and HHI was {" + f(10, 4) + "}, the maximum possible concentration."
         : "The largest validator's share measures concentration across the dfdvSOL pool.",
       figureIds: [f(10, 2), f(10, 3), f(10, 4)].filter(Boolean), measure: "pool_validator_concentration", period: current,
     };

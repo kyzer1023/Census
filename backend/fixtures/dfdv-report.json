@@ -65,7 +65,7 @@
         {
           "check": "measure_distinction",
           "outcome": "pass",
-          "summary": "The insight identifies its measure as Gross SOL per adjusted share.",
+          "summary": "The insight identifies its measure as Gross SOL per issuer share.",
           "figureIds": [
             "f1",
             "f2",
@@ -143,7 +143,7 @@
             "f24",
             "f4"
           ],
-          "summary": "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance. SOL holdings (2026-09-30) corroboration was unavailable because CoinGecko's record is dated 2 days earlier. Adjusted common shares (2026-08-12) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed. Adjusted common shares (2026-09-30) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed.",
+          "summary": "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance. A matching exact-date CoinGecko record cites a disclosure, so the comparison corroborates transcription. The record offers no independent measurement. SOL holdings (2026-09-30) corroboration was unavailable because CoinGecko's record is dated 2 days earlier. Issuer share count (2026-08-12) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed. Issuer share count (2026-09-30) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [
@@ -197,7 +197,7 @@
         "edgar-e4f7898e56f1111eabd4cf13",
         "cg-treasury-defi-dev"
       ],
-      "measureLabel": "Gross SOL per adjusted share"
+      "measureLabel": "Gross SOL per issuer share"
     },
     {
       "claim": "DFDV reported that net SOL per share at a constant SOL price rose 22.8%.",
@@ -217,7 +217,7 @@
         {
           "check": "source_recomputation",
           "outcome": "pass",
-          "summary": "The cited inputs and calculations matched their evidence.",
+          "summary": "The cited filing passages contain the values and dates. No calculation was repeated.",
           "figureIds": [
             "f5"
           ],
@@ -364,7 +364,7 @@
       "measureLabel": "Estimated gross treasury value in USD"
     },
     {
-      "claim": "Across the dfdvSOL pool, the top validator accounted for 100% of stake, the top-five validator share was 100%, and HHI was 1.00.",
+      "claim": "Across the dfdvSOL pool, the top validator accounted for 100% of stake, the top-five validator share was 100%, and HHI was 1.00, the maximum possible concentration.",
       "figureIds": [
         "f10",
         "f11",
@@ -379,7 +379,7 @@
         {
           "check": "source_recomputation",
           "outcome": "pass",
-          "summary": "The cited inputs and calculations matched their evidence.",
+          "summary": "The cited input values matched their sources. No calculation was repeated.",
           "figureIds": [
             "f10",
             "f11",
@@ -1067,7 +1067,7 @@
     },
     "f12": {
       "kind": "input",
-      "label": "Validator concentration (HHI)",
+      "label": "Validator concentration (HHI, 0 to 1 index, 1.00 means maximum concentration)",
       "measure": "pool_validator_concentration",
       "unit": "index",
       "measuredAt": "2026-12-10T19:34:04.473Z",
@@ -1116,7 +1116,7 @@
     },
     {
       "id": "pool-pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP",
-      "title": "Solana stake pool account",
+      "title": "dfdvSOL stake pool account",
       "publisher": "Solana",
       "url": "https://solana.fm/address/pyZMBjpWsVjKANAYK5mpNbKiws2krjRPZ2N2UYCSnbP"
     },

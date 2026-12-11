@@ -224,7 +224,8 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
       }
       case "solana_stake_pool": {
         const { poolAddress } = a;
-        if (typeof poolAddress !== "string" || poolAddress !== profile.stakePool?.address || !isPublicKey(poolAddress)) return invalid;
+        const configured = profile.stakePool;
+        if (typeof poolAddress !== "string" || poolAddress !== configured?.address || !isPublicKey(poolAddress)) return invalid;
         const result = await services.pool(poolAddress);
         if (result.status !== "ok") return read(context, result);
         const pool = result.data;
@@ -236,14 +237,16 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           reserveStake: pool.reserveStakeAddress, validatorStakeLamports: pool.validatorStakeLamports,
           reserveLamports: pool.reserveLamports, readAt: result.fetchedAt,
         };
-        const link = { id: "pool-" + poolAddress, title: "Solana stake pool account", publisher: "Solana", url: pool.links.pool };
+        const link = { id: "pool-" + poolAddress, title: (configured.name ?? "Solana") + " stake pool account",
+          publisher: "Solana", url: pool.links.pool };
         const timing = { measuredAt: result.fetchedAt, publishedAt: result.fetchedAt, sourceKind: "onchain" } as const;
         const readings = [
           [entry("Pool total SOL", "pool_total_sol", "SOL"), pool.totalPoolSol],
           [entry("Pool validator count", "pool_validator_count", "count"), pool.validatorCount],
           [entry("Top validator share", "pool_validator_concentration", "fraction"), pool.concentration.topValidatorShare],
           [entry(topFiveValidatorShare.label, "pool_validator_concentration", "fraction"), pool.concentration.top5Share],
-          [entry("Validator concentration (HHI)", "pool_validator_concentration", "index"), pool.concentration.hhi],
+          [entry("Validator concentration (HHI, 0 to 1 index, 1.00 means maximum concentration)",
+            "pool_validator_concentration", "index"), pool.concentration.hhi],
         ] as const;
         const evidence = { ...account, validatorStakes: pool.validatorStakes };
         for (const [fields, value] of readings) apiInput(context, fields, value, timing, link, {}, evidence);
