@@ -188,6 +188,22 @@ test("a table row can bind to its single dated header", () => {
   assert.equal(filingMatch(filing, claim, [[passage]]).dateBound, false);
 });
 
+test("an intervening dated data row blocks date inheritance from the table header", () => {
+  const header = "As of September 30, 2026";
+  const passage = "SOL collateral held 200";
+  const claim = { passage, value: "200", unit: "SOL" as const };
+  for (const row of ["Original loan maturity: June 30, 2026", "As of June 30, 2026 $ 50"]) {
+    const rows = [header, row, passage];
+    for (const [asOf, datePassage] of [["2026-06-30", row], ["2026-09-30", header]]) {
+      assert.equal(filingMatch(rows.join(" "), { ...claim, asOf, datePassage }, [rows]).dateBound, false);
+    }
+  }
+  const rows = [header, passage];
+  assert.equal(filingMatch(rows.join(" "), {
+    ...claim, asOf: "2026-09-30", datePassage: header,
+  }, [rows]).dateBound, true);
+});
+
 test("one balance-sheet row date applies across its columns", () => {
   const passage = "Balance, June 30, 2026 899,431 $ 141,912,320 352,543 $ 51,637,122 4,000 $ 289,639 " +
     "1,084,176 $ 166,415,463 2,340,150 $ 360,254,544";
@@ -208,6 +224,29 @@ test("a dated caption applies only to the table that follows it", () => {
   assert.equal(filingMatch(passage, { ...claim, passage: rows[3], datePassage: caption }, [rows]).dateBound, true);
   const unrelated = caption + " An unrelated sentence separates the caption and the data. " + table;
   assert.equal(filingMatch(unrelated, { ...claim, passage: rows[3], datePassage: caption }, [rows]).dateBound, false);
+  const valueBearing = "The company held 500 SOL as of September 30, 2026:";
+  assert.equal(filingMatch(valueBearing + " " + table, {
+    ...claim, passage: rows[3], datePassage: valueBearing,
+  }, [rows]).dateBound, false);
+});
+
+test("a multi-date caption binds only to a matching value column by position", () => {
+  const datePassage = "The following table presents holdings as of June 30, 2026 and as of September 30, 2026:";
+  const passage = "SOL holdings 100 200";
+  const rows = ["First date Second date", passage];
+  const filing = datePassage + " " + rows.join(" ");
+  for (const [value, asOf, dateBound] of [
+    ["100", "2026-09-30", false], ["200", "2026-06-30", false],
+    ["100", "2026-06-30", true], ["200", "2026-09-30", true],
+  ] as const) {
+    assert.equal(filingMatch(filing, { passage, datePassage, value, asOf, unit: "SOL" }, [rows]).dateBound, dateBound);
+  }
+  for (const shortRow of ["SOL holdings 200", "SOL holdings $100 200 300"]) {
+    const rows = ["First date Second date", shortRow];
+    assert.equal(filingMatch(datePassage + " " + rows.join(" "), {
+      passage: shortRow, datePassage, value: "200", asOf: "2026-09-30", unit: "SOL",
+    }, [rows]).dateBound, false);
+  }
 });
 
 test("filing units recognize SOL per fully diluted share and other qualified shares", () => {

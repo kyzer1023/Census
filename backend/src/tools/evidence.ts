@@ -21,6 +21,9 @@ const datePattern = new RegExp("\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(" + months.joi
   ") (\\d{1,2})(?:,? (\\d{4}))?)(?!\\d)", "gi");
 const quarterLabel = /\bQ[1-4](?:['’]\d{2}|\s+\d{4})\b/gi;
 const dateConnector = /^(?:[,\s-]|and\b|through\b|to\b|versus\b|vs\.?\b)+$/i;
+const headingDateConnector = /^\s*,?\s*(?:and\s+)?(?:as (?:of|at)\s+)?$/i;
+const headerStart = /^(?:as (?:of|at)\s+)?$/i;
+const headerEnd = /^(?:\s*\((?:un)?audited\))?(?:\s*%\s*change)?\s*:?$/i;
 const listConnector = /^\s*(?:,\s*(?:and\s+)?|and\s+)$/i;
 const comparisonMarker = /\b(?:(?:as\s+)?compared\s+(?:with|to)|(?:up|down)\s+from|versus|vs\.?|relative\s+to|from(?=\s+(?:about\s+|approximately\s+)?[-+\d.\p{Sc}])(?!\s+\d{4}-\d{2}-\d{2}\b))(?=\s)/giu;
 const followingDate = /^\s*(?:(?:issued and\s+)?outstanding\s+)?(?:on|at|as of|as at)\s+$/i;
@@ -130,7 +133,7 @@ export function filingMatch(text: string, claim: {
     let offset = segment?.index ?? span.start;
     let context = segment?.segment ?? passage;
     let tableStart: number | undefined;
-    let header: (typeof layouts)[number]["rows"][number] | undefined;
+    let datedRow: (typeof layouts)[number]["rows"][number] | undefined;
     const token = normalized.slice(amount.start, amount.end);
     for (const layout of layouts) {
       const rowIndex = layout.rows.findIndex(row => [...passageSpans(row.text, token)].some(location => {
@@ -142,10 +145,7 @@ export function filingMatch(text: string, claim: {
       }));
       if (rowIndex < 0) continue;
       context = layout.rows[rowIndex].text;
-      header = layout.rows.slice(0, rowIndex).findLast(row => {
-        const dates = datesIn(row.text);
-        return dates.some(date => date.date) && !amountsIn(row.text, dates).some(sameKind);
-      });
+      datedRow = layout.rows.slice(0, rowIndex).findLast(row => datesIn(row.text).length);
       break;
     }
 
@@ -157,7 +157,8 @@ export function filingMatch(text: string, claim: {
     };
     const contextualDates = datesIn(context);
     const dates = contextualDates.filter(date => contains(clause, date));
-    const local = amountsIn(context, contextualDates).filter(candidate => contains(clause, candidate) && sameKind(candidate));
+    const rowAmounts = amountsIn(context, contextualDates).filter(candidate => contains(clause, candidate));
+    const local = rowAmounts.filter(sameKind);
     const current = local.findIndex(candidate => candidate.start + offset === amount.start);
     if (current === -1) return false;
     const citesDate = (date: Span, start: number) => {
@@ -192,18 +193,26 @@ export function filingMatch(text: string, claim: {
     }
     if (markers.length) return false;
     if (tableStart !== undefined) {
-      if (header) {
-        const headerDates = datesIn(header.text);
-        const headerStart = tableStart + header.start;
-        return headerDates.length === local.length &&
-          headerDates.every(date => date.date && citesDate(date, headerStart)) &&
-          headerDates[current].date === asOf;
+      const start = datedRow ? tableStart + datedRow.start : segments.containing(tableStart - 1)?.index ?? tableStart;
+      const heading = datedRow?.text ?? (tableStart - start <= 800 ? normalized.slice(start, tableStart).trimEnd() : "");
+      const headingDates = datesIn(heading);
+      const first = headingDates[0];
+      const last = headingDates.at(-1);
+      if (first && last) {
+        const before = heading.slice(0, first.start);
+        const after = heading.slice(last.end);
+        const isHeading = datedRow ? headerStart.test(before) && headerEnd.test(after)
+          : /\bas (?:of|at)\s+$/i.test(before) && /^\s*:$/.test(after) && !amountsIn(heading, headingDates).length;
+        if (isHeading) {
+          if (!headingDates.slice(1).every((date, i) =>
+            headingDateConnector.test(heading.slice(headingDates[i].end, date.start)))) return false;
+          const singleDateCaption = !datedRow && headingDates.length === 1;
+          if (!singleDateCaption && headingDates.length !== rowAmounts.length) return false;
+          const pairedDate = headingDates[singleDateCaption ? 0 : rowAmounts.indexOf(local[current])];
+          return pairedDate.date === asOf && headingDates.every(date => date.date && citesDate(date, start));
+        }
       }
-      const start = Math.max(0, tableStart - 800);
-      const caption = normalized.slice(start, tableStart);
-      const date = datesIn(caption).at(-1);
-      if (date?.date === asOf && /\b(?:as of|as at)\s+$/i.test(caption.slice(0, date.start)) &&
-        /^\s*:\s*$/.test(caption.slice(date.end))) return citesDate(date, start);
+      if (datedRow) return false;
     }
     if (measure === "net_sol_per_share_constant_price" && amount.format === "percent") {
       return dateSpans.some(support => {
