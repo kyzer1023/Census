@@ -1,18 +1,61 @@
 import { evaluate } from "../calc/expression.ts";
-import { decimal, rational, serialize } from "../calc/rational.ts";
+import { decimal, serialize } from "../calc/rational.ts";
 import type { Rational } from "../calc/rational.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
-  CheckResult, CrossSourceComparison, Figure, InputFigure, InsightDraft, PoolIdentity,
+  CheckResult, CrossSourceComparison, Figure, InputFigure, InsightDraft, MeasureId, PoolIdentity,
   StalenessInput, VerificationCriteria, ToolId,
 } from "../report/types.ts";
-import { measureLabels, measureUnits, perShareMeasures } from "../report/figures.ts";
+import { measureLabels, measureUnits, perShareMeasures, reachable } from "../report/figures.ts";
 import { ageMinutes, evaluateFreshness } from "../report/freshness.ts";
 import { isRecord } from "../tools/live.ts";
 import { dateKey } from "../tools/sec.ts";
 import type { ToolSession } from "../tools/session.ts";
 
 export const inputsOf = (figures: Figure[]) => figures.filter((figure): figure is InputFigure => figure.kind === "input");
+
+type OperandRule = { measure: MeasureId; sources: readonly InputFigure["sourceKind"][]; missing: string };
+type FixedDefinition = {
+  operands: readonly [OperandRule, OperandRule];
+  timing: "same_measurement_date" | "same_provider_call" | "independent";
+  formula: "left / right" | "left * right";
+  wrongResult: string;
+};
+
+const fixedDefinitions: Partial<Record<MeasureId, FixedDefinition>> = {
+  gross_sol_per_adjusted_share: {
+    operands: [
+      { measure: "sol_holdings", sources: ["filing"], missing: "Gross SOL per adjusted share requires an issuer filing's SOL holdings." },
+      { measure: "adjusted_common_shares", sources: ["filing"],
+        missing: "Gross SOL per adjusted share requires an issuer filing's adjusted common shares denominator." },
+    ],
+    timing: "same_measurement_date",
+    formula: "left / right",
+    wrongResult: "The calculation must divide SOL holdings by adjusted common shares.",
+  },
+  implied_share_count: {
+    operands: [
+      { measure: "sol_holdings", sources: ["coingecko_treasury"], missing: "Implied shares require CoinGecko's SOL holdings." },
+      { measure: "coingecko_sol_per_share", sources: ["coingecko_treasury"], missing: "Implied shares require CoinGecko's SOL per share." },
+    ],
+    timing: "same_provider_call",
+    formula: "left / right",
+    wrongResult: "The calculation must divide CoinGecko's SOL holdings by its SOL per share.",
+  },
+  gross_treasury_usd: {
+    operands: [
+      { measure: "sol_holdings", sources: ["filing", "coingecko_treasury"], missing: "The USD estimate requires SOL holdings." },
+      { measure: "sol_usd_price", sources: ["coingecko_price"], missing: "The USD estimate requires a CoinGecko SOL/USD quote." },
+    ],
+    timing: "independent",
+    formula: "left * right",
+    wrongResult: "The calculation must multiply SOL holdings by the SOL/USD quote.",
+  },
+};
+
+function sameValue(left: Rational, right: Rational) {
+  return left.numerator === right.numerator && left.denominator === right.denominator;
+}
 
 export function sourceRecomputation(figures: Figure[], session: ToolSession): CheckResult {
   const calculated = new Map<string, Rational>();
@@ -51,25 +94,33 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
         const recomputed = recompute(figure);
         const result = serialize(recomputed);
         const recorded = session.values.get(figure.id);
-        if (figure.measure === "gross_sol_per_adjusted_share") {
-          const operands = inputsOf(figure.inputs.flatMap(({ figureId }) => byId.get(figureId) ?? []));
-          const holdings = operands.find(operand => operand.measure === "sol_holdings" && operand.unit === "SOL");
-          const shares = operands.find(operand => operand.measure === "adjusted_common_shares" &&
-            operand.sourceKind === "filing" && operand.unit === "shares");
-          if (!shares) reason = "Gross SOL per adjusted share requires an issuer filing's adjusted common shares denominator.";
-          else if (!holdings || figure.inputs.length !== 2) reason = "Gross SOL per adjusted share requires one SOL holdings input.";
-          else if (holdings.measuredAt !== shares.measuredAt) {
+        const definition = fixedDefinitions[figure.measure];
+        if (definition) {
+          const direct = inputsOf(figure.inputs.flatMap(({ figureId }) => byId.get(figureId) ?? []));
+          const [left, right] = definition.operands.map(rule => direct.find(input =>
+            input.measure === rule.measure && rule.sources.includes(input.sourceKind)));
+          if (!right) reason = definition.operands[1].missing;
+          else if (!left) reason = definition.operands[0].missing;
+          else if (figure.inputs.length !== 2) reason = "The measure requires exactly its two source inputs.";
+          else if (definition.timing === "same_measurement_date" && left.measuredAt !== right.measuredAt) {
             reason = "The holdings and adjusted common shares have different measurement dates.";
+          } else if (definition.timing === "same_provider_call" && left.callId !== right.callId) {
+            reason = "CoinGecko's holdings and SOL per share must come from the same tool call.";
           } else {
-            const sol = recompute(holdings);
-            const count = recompute(shares);
-            const ratio = rational(sol.numerator * count.denominator, sol.denominator * count.numerator);
-            if (figure.unit !== "SOL_per_share" || ratio.numerator !== recomputed.numerator ||
-              ratio.denominator !== recomputed.denominator) reason = "The calculation must divide SOL holdings by adjusted common shares.";
+            const canonical = evaluate(definition.formula, new Map([
+              ["left", { value: recompute(left), unit: left.unit }],
+              ["right", { value: recompute(right), unit: right.unit }],
+            ]), figure.unit);
+            if (!sameValue(canonical, recomputed)) reason = definition.wrongResult;
           }
         }
+        const inputs = inputsOf(reachable(figure.inputs.map(input => input.figureId), id => byId.get(id)));
+        if (!reason && inputs.some(input => input.measure === "coingecko_sol_per_share") &&
+          inputs.some(input => input.sourceKind === "filing" && input.unit === "shares")) {
+          reason = "CoinGecko's SOL per share uses an unconfirmed denominator that is incompatible with an issuer share count.";
+        }
         if (!reason && (!recorded || result.value !== figure.value || result.exact !== figure.exact ||
-          recorded.numerator !== recomputed.numerator || recorded.denominator !== recomputed.denominator)) {
+          !sameValue(recorded, recomputed))) {
           reason = "The full-precision result differs from the recorded calculation.";
         }
       } catch {

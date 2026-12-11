@@ -614,6 +614,52 @@ test("gross SOL per adjusted share rejects mismatched dates and CoinGecko-implie
   ]);
 });
 
+test("publication checks fixed definitions and rejects incompatible share provenance through calculations", async () => {
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: source })];
+    if (i === 1) {
+      const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+      return [
+        action("sec_extract_figure", { documentId, label: "SOL", measure: "sol_holdings", unit: "SOL",
+          value: "200", asOf, passage }),
+        action("sec_extract_figure", { documentId, label: "Shares", measure: "adjusted_common_shares",
+          unit: "shares", value: "80", asOf, passage: sameDateShares }),
+        action("coingecko_treasury", { entityId: "sample" }),
+        action("coingecko_sol_price", {}),
+      ];
+    }
+    const calculate = (measure: string, unit: string, expression: string, inputs: Record<string, string>) =>
+      action("calculate", { label: measure, measure, unit, expression, inputs });
+    if (i === 5) return [
+      calculate("implied_share_count", "shares", "holdings / per_share", { holdings: "f3", per_share: "f4" }),
+      calculate("implied_share_count", "shares", "(holdings + holdings) / per_share", { holdings: "f3", per_share: "f4" }),
+      calculate("relative_difference", "fraction", "(holdings / per_share - filed_shares) / filed_shares",
+        { holdings: "f3", per_share: "f4", filed_shares: "f2" }),
+      calculate("gross_treasury_usd", "USD", "(holdings + holdings) * price", { holdings: "f1", price: "f5" }),
+      calculate("gross_treasury_usd", "USD", "price * holdings", { holdings: "f1", price: "f5" }),
+    ];
+    return [action("submit_report", { insights: [
+      ["CoinGecko implies {f6} shares with an unconfirmed share basis.", "implied_share_count", "f6"],
+      ["CoinGecko reports an implied share count of {f7}.", "implied_share_count", "f7"],
+      ["The relative difference in share counts was {f8}.", "relative_difference", "f8"],
+      ["The treasury valuation is {f9}.", "gross_treasury_usd", "f9"],
+      ["The treasury valuation estimate is {f10}.", "gross_treasury_usd", "f10"],
+    ].map(([claim, measure, id]) => ({ claim, measure, figureIds: [id], period: { kind: "current" } })) })];
+  });
+  const upstream = otherFetch();
+  const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
+    services: createServices(config, { now: () => now, fetch: (url, init) =>
+      String(url).includes("/simple/price") ? Promise.resolve(Response.json({
+        solana: { usd: 60, last_updated_at: now / 1000 },
+      })) : upstream(url, init) }) });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(({ measure, figureIds }) => [measure, result.report.figures[figureIds[0]].value]),
+    [["implied_share_count", "80"], ["gross_treasury_usd", "12000"]]);
+  assert.deepEqual(result.report.droppedInsights.map(insight =>
+    insight.checks?.find(check => check.check === "source_recomputation")?.evidence.mismatches.map(item => item.figureId)),
+  [["f7"], ["f8"], ["f9"]]);
+});
+
 test("the run-time check distinguishes a stale quote from an unavailable measurement time", async () => {
   const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
     [action("submit_report", { insights: [
