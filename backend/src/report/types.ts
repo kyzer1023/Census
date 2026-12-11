@@ -54,7 +54,7 @@ export interface InputFigure extends FigureBase {
   /** When EDGAR published the filing or Census fetched the record. */
   publishedAt: IsoDate | IsoDateTime | null;
   sourceKind: "filing" | "coingecko_treasury" | "coingecko_price" | "onchain";
-  source: { sourceId: string; url: string; passage?: string; datePassage?: string; recordDate?: IsoDate };
+  source: { sourceId: string; url: string; passage?: string; datePassage?: string; recordDate?: IsoDate; disclosureUrl?: string };
   attribution?: { text: string; url: string };
   reportedBy?: string;
   scope?: "pool_wide";
@@ -83,6 +83,11 @@ export interface CrossSourceComparison {
   differenceFigureId?: FigureId;
   filingDate: IsoDate;
   otherDate?: IsoDate;
+  basis: "exact_date" | "carried_forward" | "none";
+  gapDays?: number;
+  match?: "exact" | "within_tolerance" | "beyond_tolerance";
+  disclosureUrl?: string;
+  reason?: "earlier_record_only" | "no_record" | "conflicting_records" | "unknown_denominator" | "zero_reference" | "tool_outage";
   outcome: CheckOutcome;
 }
 export interface StalenessInput {

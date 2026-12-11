@@ -93,12 +93,6 @@ async function assemble(
   const insights: Insight[] = [];
   const droppedInsights: DroppedInsight[] = [];
   const crossSource = createCrossSourceCheck(profile, session, config.criteria);
-  const verifiedShareDates = inputsOf([...session.figures.values()]).flatMap(figure => {
-    const proof = session.proofs.get(figure.id);
-    return figure.measure === "adjusted_common_shares" && proof?.kind === "filing" && Object.values(proof.match).every(Boolean)
-      ? [figure.measuredAt] : [];
-  });
-  const latestShareDate = verifiedShareDates.sort().at(-1);
   const requiredIds = new Set<string>();
 
   for (const candidate of drafts) {
@@ -151,7 +145,7 @@ async function assemble(
     const identity = poolIdentity(profile, figures, session);
     if (identity) checks.push(identity);
     if (!checks.some(check => check.outcome === "fail")) {
-      const cross = await crossSource(figures, latestShareDate);
+      const cross = await crossSource(figures);
       if (cross) checks.push(cross);
     }
     signal.throwIfAborted();

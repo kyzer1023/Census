@@ -10,7 +10,7 @@ import type { LiveSource } from "./live.ts";
 import type { SourceLink } from "../report/types.ts";
 import { isRecord } from "../tools/live.ts";
 import { isPublicKey } from "../tools/solana-addresses.ts";
-import { coinGeckoAttribution, entityIdPattern, solPriceUrl, treasuryUrl } from "./coingecko.ts";
+import { balanceOnOrBefore, coinGeckoAttribution, entityIdPattern, solPriceUrl, treasuryUrl } from "./coingecko.ts";
 import { filingMatch } from "./evidence.ts";
 import type { FilingMatch } from "./evidence.ts";
 import { acceptsShape, functions, toolMeasures } from "./schema.ts";
@@ -176,10 +176,12 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           if (result.status !== "ok") return read(context, result);
           const history = await services.gecko.history(entityId);
           if (history.status !== "ok") return read(context, history);
-          const latest = history.data[0];
-          if (!latest || latest.holdings !== result.data.holdings) return { recordDate: null };
-          const timing = { measuredAt: latest.date, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury" } as const;
-          const record = { recordDate: latest.date };
+          const latest = balanceOnOrBefore(history.data);
+          if ("reason" in latest) return latest;
+          if (latest.holdings !== result.data.holdings) return { recordDate: null, reason: "no_record" };
+          const { recordDate, disclosureUrl } = latest;
+          const timing = { measuredAt: recordDate, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury" } as const;
+          const record = { recordDate, disclosureUrl };
           apiInput(context, entry("CoinGecko reported SOL", "sol_holdings", "SOL"), result.data.holdings, timing, link, record);
           if (result.data.solPerShare !== null) {
             apiInput(context, entry("CoinGecko reported SOL per share", "coingecko_sol_per_share", "SOL_per_share"),
@@ -190,12 +192,13 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
 
         const result = await services.gecko.history(entityId);
         if (result.status !== "ok") return read(context, result);
-        const record = result.data.find(row => !asOf || row.date <= asOf);
-        if (!record) return { recordDate: null };
-        apiInput(context, entry("CoinGecko reported SOL balance", "sol_holdings", "SOL"), record.holdings, {
-          measuredAt: record.date, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury",
-        }, link, { recordDate: record.date });
-        return { recordDate: record.date };
+        const selected = balanceOnOrBefore(result.data, asOf);
+        if ("reason" in selected) return selected;
+        const { recordDate, disclosureUrl, holdings } = selected;
+        apiInput(context, entry("CoinGecko reported SOL balance", "sol_holdings", "SOL"), holdings, {
+          measuredAt: recordDate, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury",
+        }, link, { recordDate, disclosureUrl });
+        return { recordDate, disclosureUrl };
       }
       case "solana_stake_pool": {
         const { poolAddress } = a;

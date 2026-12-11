@@ -129,27 +129,53 @@
             "f18",
             "f2",
             "f19",
-            "f20"
+            "f3",
+            "f22",
+            "f4"
           ],
-          "summary": "The CoinGecko comparisons were within the tolerance.",
+          "summary": "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance. SOL holdings (2026-09-30): only an earlier balance was available. Adjusted common shares (2026-08-12): CoinGecko's share denominator and its date are unconfirmed. Adjusted common shares (2026-09-30): CoinGecko's share denominator and its date are unconfirmed.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [
               {
                 "filingFigureId": "f1",
                 "otherFigureId": "f17",
-                "differenceFigureId": "f18",
                 "filingDate": "2026-08-12",
                 "otherDate": "2026-08-12",
+                "disclosureUrl": "https://www.globenewswire.com/news-release/2026/08/12/3344093/0/en/defi-development-corp-reports-q2-2026-results-grows-sol-per-share-24-year-over-year-outlines-q3-cost-efficiencies-and-capital-structure-simplification.html",
+                "basis": "exact_date",
+                "differenceFigureId": "f18",
+                "match": "exact",
                 "outcome": "pass"
               },
               {
                 "filingFigureId": "f2",
                 "otherFigureId": "f19",
-                "differenceFigureId": "f20",
                 "filingDate": "2026-09-30",
                 "otherDate": "2026-09-28",
-                "outcome": "pass"
+                "disclosureUrl": "https://www.globenewswire.com/news-release/2026/09/28/3369824/0/en/dfdv-grows-sol-treasury-10-in-just-6-weeks-surpassing-2-5-million-sol-held.html",
+                "basis": "carried_forward",
+                "gapDays": 2,
+                "outcome": "unavailable",
+                "reason": "earlier_record_only"
+              },
+              {
+                "filingFigureId": "f3",
+                "filingDate": "2026-08-12",
+                "basis": "none",
+                "outcome": "unavailable",
+                "reason": "unknown_denominator",
+                "disclosureUrl": "https://www.globenewswire.com/news-release/2026/11/02/3393117/0/en/defi-development-corp-surpasses-2-6-million-sol-as-chad-s-14-annualized-dividend-rate-takes-effect.html",
+                "otherFigureId": "f22"
+              },
+              {
+                "filingFigureId": "f4",
+                "filingDate": "2026-09-30",
+                "basis": "none",
+                "outcome": "unavailable",
+                "reason": "unknown_denominator",
+                "disclosureUrl": "https://www.globenewswire.com/news-release/2026/11/02/3393117/0/en/defi-development-corp-surpasses-2-6-million-sol-as-chad-s-14-annualized-dividend-rate-takes-effect.html",
+                "otherFigureId": "f22"
               }
             ],
             "unavailableTools": []
@@ -292,23 +318,25 @@
         },
         {
           "check": "cross_source",
-          "outcome": "pass",
+          "outcome": "unavailable",
           "figureIds": [
             "f6",
-            "f23",
-            "f24"
+            "f23"
           ],
-          "summary": "The CoinGecko comparisons were within the tolerance.",
+          "summary": "CoinGecko corroboration was unavailable. SOL holdings (2026-12-04): only an earlier balance was available.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [
               {
                 "filingFigureId": "f6",
                 "otherFigureId": "f23",
-                "differenceFigureId": "f24",
                 "filingDate": "2026-12-04",
                 "otherDate": "2026-11-02",
-                "outcome": "pass"
+                "disclosureUrl": "https://www.globenewswire.com/news-release/2026/11/02/3393117/0/en/defi-development-corp-surpasses-2-6-million-sol-as-chad-s-14-annualized-dividend-rate-takes-effect.html",
+                "basis": "carried_forward",
+                "gapDays": 32,
+                "outcome": "unavailable",
+                "reason": "earlier_record_only"
               }
             ],
             "unavailableTools": []
@@ -609,11 +637,12 @@
       "value": "2311523",
       "source": {
         "recordDate": "2026-08-12",
+        "disclosureUrl": "https://www.globenewswire.com/news-release/2026/08/12/3344093/0/en/defi-development-corp-reports-q2-2026-results-grows-sol-per-share-24-year-over-year-outlines-q3-cost-efficiencies-and-capital-structure-simplification.html",
         "sourceId": "cg-treasury-defi-dev",
         "url": "https://www.coingecko.com/en/treasuries/companies"
       },
       "attribution": {
-        "text": "Data powered by CoinGecko",
+        "text": "Data provided by CoinGecko",
         "url": "https://www.coingecko.com/en/api"
       },
       "exact": true,
@@ -662,11 +691,12 @@
       "value": "2538010",
       "source": {
         "recordDate": "2026-09-28",
+        "disclosureUrl": "https://www.globenewswire.com/news-release/2026/09/28/3369824/0/en/dfdv-grows-sol-treasury-10-in-just-6-weeks-surpassing-2-5-million-sol-held.html",
         "sourceId": "cg-treasury-defi-dev",
         "url": "https://www.coingecko.com/en/treasuries/companies"
       },
       "attribution": {
-        "text": "Data powered by CoinGecko",
+        "text": "Data provided by CoinGecko",
         "url": "https://www.coingecko.com/en/api"
       },
       "exact": true,
@@ -678,31 +708,87 @@
         "status": "unverified"
       }
     },
-    "f20": {
-      "label": "CoinGecko relative difference from the filing",
-      "measure": "relative_difference",
-      "unit": "fraction",
-      "value": "-0.00436500666696219151814908339567",
+    "f22": {
+      "label": "CoinGecko-implied common shares",
+      "measure": "implied_share_count",
+      "unit": "shares",
+      "value": "32619998.9999999964764428026819",
       "exact": false,
-      "id": "f20",
+      "id": "f22",
       "tool": "calculation",
-      "callId": "call-19",
-      "display": "-0.44%",
+      "callId": "call-20",
+      "display": "32,619,999",
       "verification": {
         "status": "unverified"
       },
       "kind": "derived",
-      "formula": "(coingecko - filing) / filing",
+      "formula": "holdings / per_share",
       "inputs": [
         {
-          "name": "coingecko",
-          "figureId": "f19"
+          "name": "holdings",
+          "figureId": "f20"
         },
         {
-          "name": "filing",
-          "figureId": "f2"
+          "name": "per_share",
+          "figureId": "f21"
         }
       ]
+    },
+    "f20": {
+      "kind": "input",
+      "label": "CoinGecko reported SOL",
+      "measure": "sol_holdings",
+      "unit": "SOL",
+      "measuredAt": "2026-11-02",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_treasury",
+      "value": "2600948",
+      "source": {
+        "recordDate": "2026-11-02",
+        "disclosureUrl": "https://www.globenewswire.com/news-release/2026/11/02/3393117/0/en/defi-development-corp-surpasses-2-6-million-sol-as-chad-s-14-annualized-dividend-rate-takes-effect.html",
+        "sourceId": "cg-treasury-defi-dev",
+        "url": "https://www.coingecko.com/en/treasuries/companies"
+      },
+      "attribution": {
+        "text": "Data provided by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f20",
+      "tool": "coingecko_treasury",
+      "callId": "call-19",
+      "display": "2,600,948 SOL",
+      "verification": {
+        "status": "unverified"
+      }
+    },
+    "f21": {
+      "kind": "input",
+      "label": "CoinGecko reported SOL per share",
+      "measure": "coingecko_sol_per_share",
+      "unit": "SOL_per_share",
+      "measuredAt": "2026-11-02",
+      "publishedAt": "2026-12-10T19:34:04.473Z",
+      "sourceKind": "coingecko_treasury",
+      "value": "0.07973476639284999",
+      "source": {
+        "recordDate": "2026-11-02",
+        "disclosureUrl": "https://www.globenewswire.com/news-release/2026/11/02/3393117/0/en/defi-development-corp-surpasses-2-6-million-sol-as-chad-s-14-annualized-dividend-rate-takes-effect.html",
+        "sourceId": "cg-treasury-defi-dev",
+        "url": "https://www.coingecko.com/en/treasuries/companies"
+      },
+      "attribution": {
+        "text": "Data provided by CoinGecko",
+        "url": "https://www.coingecko.com/en/api"
+      },
+      "exact": true,
+      "id": "f21",
+      "tool": "coingecko_treasury",
+      "callId": "call-19",
+      "display": "0.0797",
+      "verification": {
+        "status": "unverified"
+      }
     },
     "f5": {
       "kind": "input",
@@ -792,7 +878,7 @@
         "url": "https://www.coingecko.com/en/coins/solana"
       },
       "attribution": {
-        "text": "Data powered by CoinGecko",
+        "text": "Data provided by CoinGecko",
         "url": "https://www.coingecko.com/en/api"
       },
       "exact": true,
@@ -815,11 +901,12 @@
       "value": "2600948",
       "source": {
         "recordDate": "2026-11-02",
+        "disclosureUrl": "https://www.globenewswire.com/news-release/2026/11/02/3393117/0/en/defi-development-corp-surpasses-2-6-million-sol-as-chad-s-14-annualized-dividend-rate-takes-effect.html",
         "sourceId": "cg-treasury-defi-dev",
         "url": "https://www.coingecko.com/en/treasuries/companies"
       },
       "attribution": {
-        "text": "Data powered by CoinGecko",
+        "text": "Data provided by CoinGecko",
         "url": "https://www.coingecko.com/en/api"
       },
       "exact": true,
@@ -830,32 +917,6 @@
       "verification": {
         "status": "unverified"
       }
-    },
-    "f24": {
-      "label": "CoinGecko relative difference from the filing",
-      "measure": "relative_difference",
-      "unit": "fraction",
-      "value": "-0.012442111282267608858506817551",
-      "exact": false,
-      "id": "f24",
-      "tool": "calculation",
-      "callId": "call-22",
-      "display": "-1.24%",
-      "verification": {
-        "status": "unverified"
-      },
-      "kind": "derived",
-      "formula": "(coingecko - filing) / filing",
-      "inputs": [
-        {
-          "name": "coingecko",
-          "figureId": "f23"
-        },
-        {
-          "name": "filing",
-          "figureId": "f6"
-        }
-      ]
     },
     "f10": {
       "kind": "input",
@@ -1311,28 +1372,6 @@
     },
     {
       "id": "call-19",
-      "function": "calculate",
-      "tool": "calculation",
-      "initiator": "runtime",
-      "arguments": {
-        "label": "CoinGecko relative difference from the filing",
-        "measure": "relative_difference",
-        "unit": "fraction",
-        "expression": "(coingecko - filing) / filing",
-        "inputs": {
-          "coingecko": "f19",
-          "filing": "f2"
-        }
-      },
-      "status": "ok",
-      "startedAt": "2026-12-10T19:34:04.473Z",
-      "finishedAt": "2026-12-10T19:34:04.473Z",
-      "figureIds": [
-        "f20"
-      ]
-    },
-    {
-      "id": "call-20",
       "function": "coingecko_treasury",
       "tool": "coingecko_treasury",
       "initiator": "runtime",
@@ -1343,7 +1382,29 @@
       "startedAt": "2026-12-10T19:34:04.473Z",
       "finishedAt": "2026-12-10T19:34:04.473Z",
       "figureIds": [
-        "f21",
+        "f20",
+        "f21"
+      ]
+    },
+    {
+      "id": "call-20",
+      "function": "calculate",
+      "tool": "calculation",
+      "initiator": "runtime",
+      "arguments": {
+        "label": "CoinGecko-implied common shares",
+        "measure": "implied_share_count",
+        "unit": "shares",
+        "expression": "holdings / per_share",
+        "inputs": {
+          "holdings": "f20",
+          "per_share": "f21"
+        }
+      },
+      "status": "ok",
+      "startedAt": "2026-12-10T19:34:04.473Z",
+      "finishedAt": "2026-12-10T19:34:04.473Z",
+      "figureIds": [
         "f22"
       ]
     },
@@ -1361,28 +1422,6 @@
       "finishedAt": "2026-12-10T19:34:04.473Z",
       "figureIds": [
         "f23"
-      ]
-    },
-    {
-      "id": "call-22",
-      "function": "calculate",
-      "tool": "calculation",
-      "initiator": "runtime",
-      "arguments": {
-        "label": "CoinGecko relative difference from the filing",
-        "measure": "relative_difference",
-        "unit": "fraction",
-        "expression": "(coingecko - filing) / filing",
-        "inputs": {
-          "coingecko": "f23",
-          "filing": "f6"
-        }
-      },
-      "status": "ok",
-      "startedAt": "2026-12-10T19:34:04.473Z",
-      "finishedAt": "2026-12-10T19:34:04.473Z",
-      "figureIds": [
-        "f24"
       ]
     }
   ],

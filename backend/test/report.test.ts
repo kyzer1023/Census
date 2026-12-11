@@ -28,14 +28,31 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.deepEqual(figures.slice(4).map(figure => figure.display), ["0.0705", "0.0633", "-10.24%"]);
   const cross = gross.checks.find(check => check.check === "cross_source");
   assert.equal(cross?.outcome, "pass");
-  assert.deepEqual(cross.evidence.comparisons.map(row => row.filingFigureId), gross.figureIds.slice(0, 2));
-  assert.ok(cross.evidence.comparisons.some(row => row.otherDate && row.otherDate < row.filingDate));
+  const [august, september, augustShares, septemberShares] = cross.evidence.comparisons;
+  assert.equal(august?.basis, "exact_date");
+  assert.equal(august.match, "exact");
+  assert.equal(august.outcome, "pass");
+  assert.equal(report.figures[august.differenceFigureId!].display, "0%");
+  assert.match(august.disclosureUrl ?? "", /^https:\/\//);
+  assert.deepEqual([september.outcome, september.basis, september.otherDate, september.gapDays, september.reason],
+    ["unavailable", "carried_forward", "2026-09-28", 2, "earlier_record_only"]);
+  assert.equal(september.differenceFigureId, undefined);
+  assert.deepEqual([augustShares, septemberShares].map(row => [
+    row.outcome, row.basis, row.reason, report.figures[row.otherFigureId!].measure,
+  ]), Array.from({ length: 2 }, () => ["unavailable", "none", "unknown_denominator", "implied_share_count"]));
+  assert.match(cross.summary, /SOL holdings \(2026-09-30\).*earlier balance/);
+  assert.match(cross.summary, /Adjusted common shares \(2026-09-30\).*denominator/);
   assert.equal(net.reportedBy, "DFDV");
   assert.equal(net.measure, "net_sol_per_share_constant_price");
   assert.match(net.claim, /rose 22.8%/);
   const reportNet = report.figures[net.figureIds[0]];
   assert.ok(reportNet.kind === "input" && reportNet.source.passage?.includes("$117.99"));
   assert.match(dollars.claim, /CoinGecko/);
+  const dollarsCross = dollars.checks.find(check => check.check === "cross_source");
+  assert.equal(dollarsCross?.outcome, "unavailable");
+  const [december] = dollarsCross.evidence.comparisons;
+  assert.deepEqual([december.filingDate, december.otherDate, december.gapDays, december.reason, december.differenceFigureId],
+    ["2026-12-04", "2026-11-02", 32, "earlier_record_only", undefined]);
   assert.match(pool.claim, /100%/);
   assert.equal(pool.checks.find(check => check.check === "pool_identity")?.outcome, "pass");
   assert.ok(Object.values(report.figures).every(figure => figure.verification.status === "unverified"));
@@ -53,11 +70,31 @@ test("a CoinGecko treasury outage keeps the DFDV filing insights and reports the
   assert.equal(report.insights.length, 4);
 });
 
-test("filing insights omit the cross-source check when treasury history contains no comparable records", async () => {
+test("filing insights report missing provider records without reporting an outage", async () => {
   const report = await generateFixture((input, init) => String(input).endsWith("/transaction_history")
     ? Promise.resolve(Response.json({ transactions: [] })) : replay(input, init));
   assert.equal(report.insights.length, 4);
-  assert.ok(report.insights.every(insight => !insight.checks.some(check => check.check === "cross_source")));
+  const cross = report.insights[0].checks.find(check => check.check === "cross_source");
+  assert.equal(cross?.outcome, "unavailable");
+  assert.deepEqual(cross.evidence.comparisons.map(row => row.reason), Array(4).fill("no_record"));
+  assert.deepEqual(report.unavailableTools, []);
+});
+
+test("conflicting same-date balances are unavailable even if one matches the filing", async () => {
+  const report = await generateFixture(async (input, init) => {
+    const response = await replay(input, init);
+    if (!String(input).endsWith("/transaction_history")) return response;
+    const payload = await response.json() as { transactions: Record<string, unknown>[] };
+    const row = payload.transactions.find(row => row.holding_balance === 2311523)!;
+    payload.transactions.push({ ...row, holding_balance: 2311524 });
+    return Response.json(payload);
+  });
+  const cross = report.insights[0].checks.find(check => check.check === "cross_source");
+  assert.equal(cross?.outcome, "unavailable");
+  assert.deepEqual(cross.evidence.comparisons[0], {
+    filingFigureId: "f1", filingDate: "2026-08-12", otherDate: "2026-08-12", basis: "none",
+    outcome: "unavailable", reason: "conflicting_records",
+  });
   assert.deepEqual(report.unavailableTools, []);
 });
 
@@ -163,7 +200,7 @@ function oneCompanyModel(options: { variant?: "holdings" | "compare" | "history"
   });
 }
 
-test("the same runtime researches a second company and checks same-date implied shares", async () => {
+test("the same runtime researches a second company and shows implied shares with an unknown basis", async () => {
   const result = await runAgent({ config, profile: other, model: oneCompanyModel({ additionalDrafts: true }),
     services: createServices(config, { fetch: otherFetch(), now: () => now }), trigger: "schedule" });
   assert.equal(result.status, "completed");
@@ -175,6 +212,7 @@ test("the same runtime researches a second company and checks same-date implied 
   const shares = cross.evidence.comparisons[1].otherFigureId;
   assert.ok(shares);
   assert.equal(result.report.figures[shares].value, "80");
+  assert.equal(cross.evidence.comparisons[1].reason, "unknown_denominator");
   assert.equal(result.report.toolCalls.find(call => call.figureIds.includes(shares))?.initiator, "runtime");
   assert.equal(result.report.insights[1].checks.find(check => check.check === "staleness")?.outcome, "flag");
   assert.deepEqual(result.report.droppedInsights.map(dropped => dropped.reason), [
@@ -215,7 +253,8 @@ test("a cross-check outage keeps the insight and its completed disagreement", as
   assert.equal(result.report.figures[insight.figureIds[1]].value, "250");
   const cross = insight.checks.find(check => check.check === "cross_source");
   assert.equal(cross?.outcome, "flag");
-  assert.deepEqual(cross.evidence.comparisons.map(row => row.outcome), ["flag"]);
+  assert.deepEqual(cross.evidence.comparisons.map(row => row.outcome), ["flag", "unavailable"]);
+  assert.equal(cross.evidence.comparisons[1].reason, "tool_outage");
   assert.deepEqual(cross.evidence.unavailableTools, ["coingecko_treasury"]);
   assert.deepEqual(result.report.unavailableTools.map(item => item.tool), ["coingecko_treasury"]);
 });

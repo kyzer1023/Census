@@ -1,14 +1,34 @@
 import type { Config } from "../config.ts";
+import type { IsoDate } from "../report/types.ts";
 import { cachedReader } from "./cache.ts";
 import { fetchJson, isRecord, readLive, SourceError } from "../tools/live.ts";
 import type { LiveDependencies } from "../tools/live.ts";
 
-export const coinGeckoAttribution = { text: "Data powered by CoinGecko", url: "https://www.coingecko.com/en/api" };
+export const coinGeckoAttribution = { text: "Data provided by CoinGecko", url: "https://www.coingecko.com/en/api" };
 export const entityIdPattern = /^[a-z0-9][a-z0-9_-]{0,100}$/;
 export const treasuryUrl = "https://www.coingecko.com/en/treasuries/companies";
 export const solPriceUrl = "https://www.coingecko.com/en/coins/solana";
 const entityPageSize = 250;
 const maxEntityPages = 10;
+
+interface HistoryRow { date: IsoDate; holdings: number; sourceUrl: string | null }
+
+function disclosureUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !/^https:\/\//i.test(value)) return null;
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && !url.username && !url.password ? value : null;
+}
+
+export function balanceOnOrBefore(history: HistoryRow[], asOf?: IsoDate) {
+  const first = history.find(row => !asOf || row.date <= asOf);
+  if (!first) return { recordDate: null, reason: "no_record" } as const;
+  const sameDay = history.filter(row => row.date === first.date);
+  if (sameDay.some(row => row.holdings !== first.holdings)) {
+    return { recordDate: first.date, reason: "conflicting_records" } as const;
+  }
+  const row = sameDay.find(row => row.sourceUrl) ?? first;
+  return { recordDate: row.date, holdings: row.holdings, disclosureUrl: row.sourceUrl ?? undefined };
+}
 
 function number(value: unknown, minimum = 0): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
@@ -52,9 +72,11 @@ export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGe
     if (!entityIdPattern.test(id)) throw new SourceError("invalid_response");
     const payload = await request("/public_treasury/" + id + "/transaction_history", signal);
     if (!isRecord(payload) || !Array.isArray(payload.transactions)) throw new SourceError("invalid_response");
-    return payload.transactions.flatMap((row: unknown) =>
+    return payload.transactions.flatMap((row: unknown): HistoryRow[] =>
       isRecord(row) && row.coin_id === "solana"
-        ? [{ date: timestamp(row.date, 1).slice(0, 10), holdings: number(row.holding_balance) }]
+        ? [{
+          date: timestamp(row.date, 1).slice(0, 10), holdings: number(row.holding_balance), sourceUrl: disclosureUrl(row.source_url),
+        }]
         : [],
     ).sort((a, b) => b.date.localeCompare(a.date));
   }, deps), deps.now, 300_000);

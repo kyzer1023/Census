@@ -9,6 +9,26 @@ const instant = Date.parse("2026-12-10T00:00:00Z");
 const quoteTimestamp = 1_796_853_600;
 const priceResponse = () => Response.json({ solana: { usd: 60, last_updated_at: quoteTimestamp } });
 
+test("CoinGecko history uses UTC dates and retains only HTTPS disclosure URLs", async () => {
+  const rows = [
+    ["2026-08-13T00:30:00+02:00", 2, "https://example.com/filing"],
+    ["2026-08-14T00:30:00Z", 3, "http://example.com/filing"],
+    ["2026-08-15T00:30:00Z", 4, "https://"],
+  ] as const;
+  const sources = createServices(parseConfig({}), { fetch: async () => Response.json({
+    transactions: rows.map(([date, holding_balance, source_url]) => ({
+      coin_id: "solana", date: Date.parse(date), holding_balance, source_url,
+    })),
+  }) });
+  const result = await sources.gecko.history("defi-dev");
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.data, [
+    { date: "2026-08-15", holdings: 4, sourceUrl: null },
+    { date: "2026-08-14", holdings: 3, sourceUrl: null },
+    { date: "2026-08-12", holdings: 2, sourceUrl: "https://example.com/filing" },
+  ]);
+});
+
 test("the CoinGecko entity list reads successive pages through the last partial page", async () => {
   const pages: string[] = [];
   const firstPage = Array.from({ length: 250 }, (_, i) => ({ id: "entity-" + i, symbol: "E" + i }));

@@ -3,10 +3,11 @@ import { decimal, serialize } from "../calc/rational.ts";
 import type { Rational } from "../calc/rational.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
-  CheckResult, CheckOutcome, CrossSourceComparison, Figure, InputFigure, InsightDraft, PoolIdentity,
+  CheckResult, CrossSourceComparison, Figure, InputFigure, InsightDraft, PoolIdentity,
   StalenessInput, VerificationCriteria, ToolId,
 } from "../report/types.ts";
 import { measureLabels, perShareMeasures } from "../report/figures.ts";
+import { isRecord } from "../tools/live.ts";
 import { dateKey } from "../tools/sec.ts";
 import type { ToolSession } from "../tools/session.ts";
 
@@ -124,6 +125,7 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
   const entityId = profile.company.coingeckoEntityId;
   const history = new Map<string, ReturnType<ToolSession["call"]>>();
   let current: ReturnType<ToolSession["call"]> | undefined;
+  let implied: ReturnType<ToolSession["call"]> | undefined;
   const tolerance = decimal(String(criteria.crossSourceTolerance));
   const recent = (date: string) => {
     let pending = history.get(date);
@@ -134,71 +136,100 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     return pending;
   };
 
-  async function compare(filing: InputFigure, other: Figure, otherDate: string): Promise<CrossSourceComparison> {
+  async function compare(filing: InputFigure, other: InputFigure): Promise<CrossSourceComparison> {
+    const filingDate = dateKey(filing.measuredAt);
+    const otherDate = dateKey(other.measuredAt);
+    const row = {
+      filingFigureId: filing.id, otherFigureId: other.id, filingDate, otherDate, disclosureUrl: other.source.disclosureUrl,
+    };
+    if (otherDate !== filingDate) {
+      const gapDays = (Date.parse(filingDate) - Date.parse(otherDate)) / 86_400_000;
+      return { ...row, basis: "carried_forward", gapDays, outcome: "unavailable", reason: "earlier_record_only" };
+    }
+    const exact = { ...row, basis: "exact_date" } as const;
+    if (filing.value === "0") {
+      return other.value === "0" ? { ...exact, outcome: "pass", match: "exact" }
+        : { ...exact, outcome: "unavailable", reason: "zero_reference" };
+    }
     const result = await session.call("calculate", {
       label: "CoinGecko relative difference from the filing", measure: "relative_difference", unit: "fraction",
       expression: "(coingecko - filing) / filing", inputs: { coingecko: other.id, filing: filing.id },
     }, "runtime");
     const difference = result.status === "ok" ? result.figures[0] : undefined;
     const value = difference && session.values.get(difference.id);
-    const outcome: CheckOutcome = value
-      ? (value.numerator < 0n ? -value.numerator : value.numerator) * tolerance.denominator >
-        tolerance.numerator * value.denominator ? "flag" : "pass"
-      : filing.value === other.value ? "pass" : "flag";
+    if (!value) throw new Error("Could not calculate the relative difference for the exact-date balance.");
+    const gap = value.numerator < 0n ? -value.numerator : value.numerator;
+    const match = gap === 0n ? "exact" : gap * tolerance.denominator > tolerance.numerator * value.denominator
+      ? "beyond_tolerance" : "within_tolerance";
     return {
-      filingFigureId: filing.id, otherFigureId: other.id, differenceFigureId: difference?.id,
-      filingDate: dateKey(filing.measuredAt), otherDate, outcome,
+      ...exact, differenceFigureId: difference?.id, match, outcome: match === "beyond_tolerance" ? "flag" : "pass",
     };
   }
 
-  return async function crossSource(figures: Figure[], latestShareDate: string | undefined): Promise<CheckResult | undefined> {
+  return async function crossSource(figures: Figure[]): Promise<CheckResult | undefined> {
     if (!entityId) return;
     const eligible = inputsOf(figures).filter(figure => figure.sourceKind === "filing" &&
-      (figure.measure === "sol_holdings" || (figure.measure === "adjusted_common_shares" && figure.measuredAt === latestShareDate)));
+      (figure.measure === "sol_holdings" || figure.measure === "adjusted_common_shares"));
     if (!eligible.length) return;
     const comparisons: CrossSourceComparison[] = [];
     const unavailableTools = new Set<ToolId>();
-    const figureIds = new Set<string>();
     for (const filing of eligible) {
       const filingDate = dateKey(filing.measuredAt);
+      const missing = { filingFigureId: filing.id, filingDate, basis: "none", outcome: "unavailable" } as const;
       const response = await (filing.measure === "sol_holdings" ? recent(filingDate)
         : current ??= session.call("coingecko_treasury", { entityId }, "runtime"));
-      if (response.status === "invalid") continue;
-      if (response.status === "unavailable") {
-        unavailableTools.add(response.tool);
-        figureIds.add(filing.id);
+      if (response.status !== "ok") {
+        if (response.status === "unavailable") unavailableTools.add(response.tool);
+        comparisons.push({ ...missing, reason: response.status === "unavailable" ? "tool_outage" : "no_record" });
+        continue;
+      }
+      if (isRecord(response.data) && response.data.reason === "conflicting_records") {
+        const otherDate = typeof response.data.recordDate === "string" ? response.data.recordDate : undefined;
+        comparisons.push({ ...missing, otherDate, reason: "conflicting_records" });
         continue;
       }
       if (filing.measure === "sol_holdings") {
-        const other = response.figures.find(figure => figure.kind === "input");
-        if (other) comparisons.push(await compare(filing, other, dateKey(other.measuredAt)));
+        const other = inputsOf(response.figures)[0];
+        comparisons.push(other ? await compare(filing, other) : { ...missing, reason: "no_record" });
       } else {
-        const amount = response.figures.find(figure => figure.measure === "sol_holdings");
+        const amount = inputsOf(response.figures).find(figure => figure.measure === "sol_holdings");
         const perShare = response.figures.find(figure => figure.measure === "coingecko_sol_per_share");
-        const otherDate = amount?.kind === "input" ? amount.source.recordDate : undefined;
-        if (!amount || !perShare || perShare.value === "0" || otherDate !== filingDate) continue;
-        const implied = await session.call("calculate", {
+        if (!amount || !perShare || perShare.value === "0") {
+          comparisons.push({ ...missing, reason: "no_record" });
+          continue;
+        }
+        const computed = await (implied ??= session.call("calculate", {
           label: "CoinGecko-implied common shares", measure: "implied_share_count", unit: "shares",
           expression: "holdings / per_share", inputs: { holdings: amount.id, per_share: perShare.id },
-        }, "runtime");
-        if (implied.status === "ok") comparisons.push(await compare(filing, implied.figures[0], otherDate));
+        }, "runtime"));
+        comparisons.push({ ...missing, reason: "unknown_denominator", disclosureUrl: amount.source.disclosureUrl,
+          otherFigureId: computed.status === "ok" ? computed.figures[0].id : undefined });
       }
     }
 
-    if (!comparisons.length && !unavailableTools.size) return;
     const outcome = comparisons.some(row => row.outcome === "flag") ? "flag" :
-      unavailableTools.size ? "unavailable" : "pass";
-    for (const row of comparisons) {
-      figureIds.add(row.filingFigureId);
-      if (row.otherFigureId) figureIds.add(row.otherFigureId);
-      if (row.differenceFigureId) figureIds.add(row.differenceFigureId);
-    }
+      comparisons.some(row => row.outcome === "pass") ? "pass" : "unavailable";
+    const unavailable = comparisons.flatMap(({ filingFigureId, filingDate, reason }) => reason
+      ? [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate + "): " + comparisonReasons[reason]]
+      : []);
+    const headline = outcome === "flag" ? "An exact-date CoinGecko balance differs from the filing beyond the tolerance."
+      : outcome === "pass" ? "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance."
+        : "CoinGecko corroboration was unavailable.";
     return {
-      check: "cross_source", outcome, figureIds: [...figureIds],
-      summary: outcome === "flag" ? "A CoinGecko balance or implied share count differs from the filing beyond the tolerance." :
-        outcome === "unavailable" ? "A dated CoinGecko comparison was unavailable." :
-        "The CoinGecko comparisons were within the tolerance.",
+      check: "cross_source", outcome,
+      figureIds: [...new Set(comparisons.flatMap(row =>
+        [row.filingFigureId, row.otherFigureId, row.differenceFigureId].filter(id => id !== undefined)))],
+      summary: [headline, ...unavailable.map(detail => detail + ".")].join(" "),
       evidence: { tolerance: criteria.crossSourceTolerance, comparisons, unavailableTools: [...unavailableTools] },
     };
   };
 }
+
+const comparisonReasons: Record<NonNullable<CrossSourceComparison["reason"]>, string> = {
+  earlier_record_only: "only an earlier balance was available",
+  no_record: "no provider record was available",
+  conflicting_records: "provider records disagree for the same date",
+  unknown_denominator: "CoinGecko's share denominator and its date are unconfirmed",
+  zero_reference: "the filing balance was zero",
+  tool_outage: "the CoinGecko tool was unavailable",
+};

@@ -180,10 +180,13 @@ test("the insights feed includes figures named by checks and the inputs to check
   const [gross] = report.insights;
   const cross = gross.checks.find(check => check.check === "cross_source");
   assert.ok(cross);
-  const [comparison, checkOnly] = cross.evidence.comparisons;
+  const [comparison, , shares] = cross.evidence.comparisons;
   const { differenceFigureId: comparisonOnlyId } = comparison;
-  const { differenceFigureId: checkOnlyId, otherFigureId: inputOnlyId } = checkOnly;
-  assert.ok(comparisonOnlyId && checkOnlyId && inputOnlyId);
+  const checkOnlyId = shares.otherFigureId;
+  assert.ok(comparisonOnlyId && checkOnlyId);
+  const implied = report.figures[checkOnlyId];
+  assert.equal(implied.kind, "derived");
+  const inputOnlyId = implied.inputs[0].figureId;
   cross.figureIds = [checkOnlyId];
   cross.evidence.comparisons = [comparison];
   assert.ok(isReport(report));
