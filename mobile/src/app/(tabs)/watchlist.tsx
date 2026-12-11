@@ -1,16 +1,17 @@
 import { useRouter } from 'expo-router';
 import { Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
-import { CompanyRow } from '../../components/rows';
+import { CompanyRow } from '../../components/CompanyRow';
 import { Card, ScreenHeader, T, Touchable } from '../../components/ui';
-import { getCompany, summary, type Company } from '../../data';
+import { useCompanies } from '../../data/api';
+import type { CompanyListItem } from '../../data/types';
 import { useWatchlist, type AlertKey } from '../../state/watchlist';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
 const ALERTS: { key: AlertKey; title: string; detail: string }[] = [
   { key: 'watchedChange', title: 'A watched company reports a change', detail: 'Buys and sales, with the source' },
-  { key: 'anySale', title: 'Any company sells SOL', detail: `Across all ${summary.treasuryCount} SOL treasuries` },
+  { key: 'anySale', title: 'Any company sells SOL', detail: 'Across all SOL treasury companies' },
   { key: 'weeklySummary', title: 'Weekly summary', detail: 'Every Monday, plain English' },
 ];
 
@@ -18,7 +19,10 @@ export default function WatchlistScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const { ids, alerts, setAlert } = useWatchlist();
-  const companies = ids.map(getCompany).filter((c): c is Company => Boolean(c));
+  const all = useCompanies().data?.companies ?? [];
+  const companies = ids
+    .map((id) => all.find((item) => item.company.id === id))
+    .filter((item): item is CompanyListItem => Boolean(item));
 
   return (
     <ScrollView style={{ backgroundColor: colors.bg }}>
@@ -42,8 +46,8 @@ export default function WatchlistScreen() {
           <T variant="label" weight="semibold" muted accessibilityRole="header">WATCHING</T>
           {companies.length ? (
             <Card style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
-              {companies.map((company, i) => (
-                <CompanyRow key={company.id} company={company} last={i === companies.length - 1} />
+              {companies.map((item, i) => (
+                <CompanyRow key={item.company.id} item={item} last={i === companies.length - 1} />
               ))}
             </Card>
           ) : (
@@ -78,7 +82,7 @@ export default function WatchlistScreen() {
             ))}
           </Card>
           <T variant="caption" muted style={{ paddingHorizontal: space.xs }}>
-            Alerts fire when CoinGecko or a filing records a change, which can be days after the trade. Each alert shows that date.
+            Alerts aren't connected to the backend yet. When they are, each alert will show the filing or CoinGecko date, which can be days after the trade.
           </T>
         </View>
       </View>

@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { fonts, radius, space, touch, type, type Colors } from '../theme/tokens';
+import { fonts, radius, space, touch, type } from '../theme/tokens';
 import { Icon } from './Icon';
 
 /* ---------- Text ---------- */
@@ -58,12 +58,6 @@ export function T({ variant = 'body', color, muted, weight, tabular, size, lineH
   );
 }
 
-/** Green for bought/rising, red for sold/falling, plain text otherwise. */
-export function deltaColor(colors: Colors, value: number): string {
-  if (value > 0) return colors.up;
-  if (value < 0) return colors.down;
-  return colors.text;
-}
 
 /* ---------- Containers ---------- */
 
@@ -98,18 +92,22 @@ export function Touchable({ style, children, ...rest }: PressableProps & { style
 
 /* ---------- Badges & chips ---------- */
 
-export function BadgePill({ badge }: { badge: 'verified' | 'reported' }) {
+/** Shown only for figures Selina has verified against a filing (verification.status === 'verified'). */
+export function VerifiedBadge() {
   const { colors } = useTheme();
-  if (badge === 'verified') {
-    return (
-      <View style={[styles.pill, { backgroundColor: colors.accentTint, paddingVertical: 1 }]}>
-        <T variant="label" weight="semibold" color={colors.accentText}>Verified</T>
-      </View>
-    );
-  }
+  return (
+    <View style={[styles.pill, { backgroundColor: colors.accentTint, paddingVertical: 1 }]}>
+      <T variant="label" weight="semibold" color={colors.accentText}>Verified</T>
+    </View>
+  );
+}
+
+/** Neutral outlined tag, e.g. "Reported by DFDV" or "Pool-wide". */
+export function Tag({ label }: { label: string }) {
+  const { colors } = useTheme();
   return (
     <View style={[styles.pill, { borderWidth: 1, borderColor: colors.border }]}>
-      <T variant="caption" muted>Reported</T>
+      <T variant="caption" muted>{label}</T>
     </View>
   );
 }

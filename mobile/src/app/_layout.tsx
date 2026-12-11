@@ -39,7 +39,6 @@ function AppStack() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="company/[id]" />
-        <Stack.Screen name="activity" />
         <Stack.Screen name="settings" />
         <Stack.Screen
           name="evidence/[id]"

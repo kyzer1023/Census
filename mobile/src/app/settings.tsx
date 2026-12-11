@@ -2,9 +2,9 @@ import { useRouter } from 'expo-router';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BackButton, BadgePill, Card, Segmented, T, Touchable } from '../components/ui';
-import { summary } from '../data';
-import { date } from '../lib/format';
+import { OutcomePill } from '../components/report';
+import { BackButton, Card, Segmented, T, Touchable, VerifiedBadge } from '../components/ui';
+import { API_BASE } from '../data/api';
 import { useTheme, type Appearance } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
 
@@ -38,9 +38,10 @@ export default function SettingsScreen() {
 
         <Section title="DATA">
           <Card style={{ paddingVertical: space.xs, gap: 0 }}>
-            <Row label="Holdings and changes" value="CoinGecko API" />
-            <Row label="Snapshot" value={date(summary.snapshotDate)} />
-            <Row label="Coverage" value={`${summary.datasetCompanyCount} companies`} />
+            <Row label="Census API" value={API_BASE === null ? 'Not configured (sample data)' : API_BASE || 'This site'} />
+            <Row label="Filings" value="SEC EDGAR" />
+            <Row label="Holdings and SOL price" value="CoinGecko API" />
+            <Row label="Stake pool" value="Solana mainnet" />
             <View style={[styles.row, { minHeight: 44 }]}>
               <T>Data provided by</T>
               <Touchable
@@ -55,15 +56,23 @@ export default function SettingsScreen() {
           </Card>
         </Section>
 
-        <Section title="WHAT THE BADGES MEAN">
+        <Section title="WHAT THE LABELS MEAN">
           <Card>
             <View style={styles.badgeRow}>
-              <BadgePill badge="verified" />
-              <T style={{ flex: 1 }}>Our team checked the numbers against the company's own filing.</T>
+              <VerifiedBadge />
+              <T style={{ flex: 1 }}>A team member checked this figure against the company's own filing. Figures without it are unchecked by a person.</T>
             </View>
             <View style={styles.badgeRow}>
-              <BadgePill badge="reported" />
-              <T style={{ flex: 1 }}>As recorded by CoinGecko, with its source link. Not yet checked by us.</T>
+              <OutcomePill outcome="pass" />
+              <T style={{ flex: 1 }}>An automatic check confirmed the claim against its sources.</T>
+            </View>
+            <View style={styles.badgeRow}>
+              <OutcomePill outcome="flag" />
+              <T style={{ flex: 1 }}>The claim stays, but a check found something to look at. The evidence shows what.</T>
+            </View>
+            <View style={styles.badgeRow}>
+              <OutcomePill outcome="unavailable" />
+              <T style={{ flex: 1 }}>A source could not be reached, so that check did not run.</T>
             </View>
           </Card>
         </Section>

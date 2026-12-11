@@ -14,7 +14,7 @@ const WatchlistContext = createContext<WatchlistValue | null>(null);
 
 // Kept in memory for the demo. Persist on device once alerts are wired to the backend.
 export function WatchlistProvider({ children }: { children: ReactNode }) {
-  const [ids, setIds] = useState<string[]>(['dfdv', 'forward', 'upexi']);
+  const [ids, setIds] = useState<string[]>(['dfdv']);
   const [alerts, setAlerts] = useState<Record<AlertKey, boolean>>({
     watchedChange: true,
     anySale: true,
