@@ -263,6 +263,10 @@ function oneCompanyModel(options: { variant?: "holdings" | "compare" | "history"
       options.variant === "history" ? action("coingecko_holdings_history", { entityId: "sample", asOf })
         : action("coingecko_treasury", { entityId: "sample" }),
     ];
+    if (i === 11 && options.variant === "compare") return [
+      action("calculate", { label: "Implied shares", measure: "implied_share_count", unit: "shares",
+        expression: "holdings / ratio", inputs: { holdings: "f7", ratio: "f8" } }),
+    ];
     const period = { kind: "historical", dates: [asOf] };
     const make = (claim: string, figureIds: string[], measure = "gross_sol_per_adjusted_share",
       periodKind: { kind: string; dates?: string[] } = period) =>
@@ -283,7 +287,15 @@ function oneCompanyModel(options: { variant?: "holdings" | "compare" | "history"
       make("The filing says {f1}.", ["f1"], "sol_holdings", { kind: "historical", dates: ["2026-10-01"] }),
       { ...primary, verification: { status: "verified", verifiedBy: "Selina" } },
     ] : [];
-    return [action("submit_report", { insights: [primary, ...extra] })];
+    const provider = options.variant === "compare" ? [
+      make("CoinGecko reports {f8} SOL per share with an unconfirmed effective date.", ["f8"],
+        "coingecko_sol_per_share", { kind: "current" }),
+      make("CoinGecko reports {f8} SOL per share as of the retrieval date.", ["f8"],
+        "coingecko_sol_per_share", { kind: "historical", dates: [new Date(now).toISOString().slice(0, 10)] }),
+      make("CoinGecko implies {f9} shares, close to the issuer's {f2} adjusted shares.", ["f9", "f2"],
+        "implied_share_count", { kind: "current" }),
+    ] : [];
+    return [action("submit_report", { insights: [primary, ...extra, ...provider] })];
   });
 }
 
@@ -341,6 +353,12 @@ test("source disagreement and mixed per-share measures remain published with evi
   assert.equal(result.report.figures[comparison.filingFigureId].value, "200");
   assert.equal(result.report.figures[comparison.otherFigureId].value, "250");
   assert.equal(result.report.figures[comparison.differenceFigureId].display, "25%");
+  const perShare = result.report.insights.find(item => item.measure === "coingecko_sol_per_share");
+  const recency = perShare?.checks.find(check => check.check === "staleness");
+  assert.equal(recency?.outcome, "unavailable");
+  assert.equal(recency.evidence.inputs[0].ageMinutes, null);
+  assert.deepEqual(result.report.droppedInsights.map(item =>
+    item.checks?.find(check => check.outcome === "fail")?.check), ["staleness", "measure_distinction"]);
 });
 
 test("a cross-check outage keeps the insight and its completed disagreement", async () => {

@@ -14,10 +14,11 @@ export function evaluateFreshness(figures: InputFigure[], criteria: Verification
     filing: criteria.staleFilingDays * 1440, coingecko_treasury: criteria.staleTreasuryDays * 1440,
     coingecko_price: criteria.stalePriceMinutes, onchain: criteria.staleOnchainMinutes,
   };
-  const inputs = figures.map(({ id, measuredAt, sourceKind }): Freshness["inputs"][number] => {
-    const age = ageMinutes(measuredAt, at);
+  const inputs = figures.map(({ id, measuredAt, sourceKind, measure }): Freshness["inputs"][number] => {
+    const observedAt = measure === "coingecko_sol_per_share" ? null : measuredAt || null;
+    const age = ageMinutes(observedAt, at);
     const limitMinutes = limits[sourceKind];
-    return { figureId: id, sourceKind, observedAt: measuredAt || null, ageMinutes: age, limitMinutes,
+    return { figureId: id, sourceKind, observedAt, ageMinutes: age, limitMinutes,
       status: age === null ? "unavailable" : age > limitMinutes ? "stale" : "fresh" };
   });
   const outcome = inputs.some(input => input.status === "stale") ? "flag"

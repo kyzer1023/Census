@@ -87,6 +87,15 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
 
 export function measureDistinction(insight: InsightDraft, figures: Figure[]): CheckResult {
   const measures = [...new Set(figures.map(figure => figure.measure).filter(measure => perShareMeasures.has(measure)))];
+  const implied = figures.some(figure => figure.measure === "implied_share_count");
+  const filedShares = inputsOf(figures).some(figure => figure.sourceKind === "filing" && figure.unit === "shares");
+  if (implied && filedShares) {
+    return {
+      check: "measure_distinction", outcome: "fail",
+      summary: "CoinGecko's implied share count has an unconfirmed date and share basis and cannot be compared with a filing share count.",
+      figureIds: insight.figureIds, evidence: { measures: [...measures, "implied_share_count"] },
+    };
+  }
   return {
     check: "measure_distinction", outcome: measures.length > 1 ? "flag" : "pass",
     summary: measures.length > 1
@@ -104,7 +113,8 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
     const evaluated = current?.inputs[index];
     const age = evaluated ? evaluated.ageMinutes : ageMinutes(figure.measuredAt, at);
     const matches = evaluated ? evaluated.status === "fresh"
-      : age !== null && period.kind === "historical" && period.dates.includes(dateKey(figure.measuredAt));
+      : figure.measure !== "coingecko_sol_per_share" && age !== null &&
+        period.kind === "historical" && period.dates.includes(dateKey(figure.measuredAt));
     return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt,
       limitMinutes: evaluated?.limitMinutes ?? null, ageMinutes: age, matches };
   });
