@@ -83,6 +83,32 @@ test("last completed report survives a failed run and survives a process restart
   assert.equal(reopened.companies().length, 1);
 });
 
+test("restoring a saved report keeps only persisted badges that still match the registry", async t => {
+  const root = await mkdtemp(join(tmpdir(), "census-store-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const report = await read();
+  report.run.trigger = "on_demand";
+  const [matching, lost, mismatched] = Object.values(report.figures).filter(figure => figure.verification.status === "verified");
+  const original = matching.verification;
+  assert.equal(original.status, "verified");
+  lost.verification = { status: "unverified" };
+  mismatched.verification = { ...original, note: "Obsolete registry note" };
+  const unlisted = Object.values(report.figures).find(figure => figure.kind === "derived");
+  assert.ok(unlisted);
+  unlisted.verification = original;
+  await writeFile(join(root, "dfdv.json"), JSON.stringify({
+    report, latest: { startedAt: report.run.startedAt, finishedAt: report.run.finishedAt,
+      status: "completed", error: null, unavailableTools: [] },
+  }));
+  const reopened = await createStore(null, root);
+  const saved = reopened.response(dfdvCompany).report;
+  assert.ok(saved);
+  assert.deepEqual(saved.figures[matching.id].verification, original);
+  for (const figure of [lost, mismatched, unlisted]) {
+    assert.deepEqual(saved.figures[figure.id].verification, { status: "unverified" });
+  }
+});
+
 test("scheduler starts DFDV first, runs sequentially, and aborts the active company on stop", async (t) => {
   const seen: string[] = [];
   const startedDfdv = Promise.withResolvers<void>();
