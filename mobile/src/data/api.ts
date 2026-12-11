@@ -93,15 +93,17 @@ export type Load<T> =
 
 const cache = new Map<string, Load<unknown>>();
 
-async function fetchJson<T>(path: string): Promise<Load<T>> {
-  const fallback = offlineFor(path) as T | undefined;
+async function fetchJson<T>(path: string, sample?: T): Promise<Load<T>> {
+  const fallback = (offlineFor(path) as T | undefined) ?? sample;
   if (API_BASE === null) {
     const error = 'No API configured (EXPO_PUBLIC_API_URL)';
     return fallback ? { state: 'offline', data: fallback, error } : { state: 'error', error };
   }
   try {
     const res = await fetch(`${API_BASE}${path}`, { headers: { Accept: 'application/json' } });
-    if (res.status === 404) return { state: 'error', error: 'Not found' };
+    if (res.status === 404) {
+      return fallback ? { state: 'offline', data: fallback, error: 'Not served yet' } : { state: 'error', error: 'Not found' };
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return { state: 'live', data: (await res.json()) as T };
   } catch (e) {
@@ -110,18 +112,21 @@ async function fetchJson<T>(path: string): Promise<Load<T>> {
   }
 }
 
-function useApi<T>(path: string): Load<T> & { reload: () => void } {
+/** `sample` is shown, labelled, when the endpoint is unreachable or not served yet. */
+export function useApi<T>(path: string, sample?: T): Load<T> & { reload: () => void } {
   const [load, setLoad] = useState<Load<T>>(() => (cache.get(path) as Load<T>) ?? { state: 'loading' });
 
   const run = useCallback(() => {
     let active = true;
-    fetchJson<T>(path).then((result) => {
+    fetchJson<T>(path, sample).then((result) => {
       cache.set(path, result);
       if (active) setLoad(result);
     });
     return () => {
       active = false;
     };
+    // `sample` is a module constant, so it never changes between renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
   useEffect(() => run(), [run]);

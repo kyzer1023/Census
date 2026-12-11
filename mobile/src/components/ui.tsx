@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { fonts, radius, space, touch, type } from '../theme/tokens';
+import { fonts, radius, space, touch, type, type Colors } from '../theme/tokens';
 import { Icon } from './Icon';
 
 /* ---------- Text ---------- */
@@ -58,6 +58,12 @@ export function T({ variant = 'body', color, muted, weight, tabular, size, lineH
   );
 }
 
+/** Green for bought/rising, red for sold/falling, plain text otherwise. */
+export function deltaColor(colors: Colors, value: number): string {
+  if (value > 0) return colors.up;
+  if (value < 0) return colors.down;
+  return colors.text;
+}
 
 /* ---------- Containers ---------- */
 
@@ -98,6 +104,23 @@ export function VerifiedBadge() {
   return (
     <View style={[styles.pill, { backgroundColor: colors.accentTint, paddingVertical: 1 }]}>
       <T variant="label" weight="semibold" color={colors.accentText}>Verified</T>
+    </View>
+  );
+}
+
+/** Original design badge. Verified only when a figure has verification.status "verified"; otherwise Reported (CoinGecko as-is). */
+export function BadgePill({ badge }: { badge: 'verified' | 'reported' }) {
+  return badge === 'verified' ? <VerifiedBadge /> : <Tag label="Reported" />;
+}
+
+/** Labels a section that shows bundled sample data because its endpoint isn't served yet. */
+export function SampleNote({ endpoint, snapshot }: { endpoint: string; snapshot?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.sample, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
+      <T variant="caption" muted>
+        Sample data{snapshot ? ` · CoinGecko snapshot ${snapshot}` : ''} · waiting for {endpoint.split('?')[0]}
+      </T>
     </View>
   );
 }
@@ -225,6 +248,7 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: radius.card, padding: space.lg, gap: 10 },
   tile: { borderRadius: radius.tile, padding: space.md, gap: 2 },
   pill: { borderRadius: radius.chip, paddingHorizontal: space.sm },
+  sample: { alignSelf: 'flex-start', borderRadius: radius.chip, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 2 },
   chip: { height: 36, paddingHorizontal: 14, borderRadius: radius.chip, borderWidth: 1, justifyContent: 'center' },
   segmented: { flexDirection: 'row', padding: 2, borderRadius: 10 },
   segment: { flex: 1, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

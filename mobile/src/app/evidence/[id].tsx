@@ -3,9 +3,9 @@ import { ActivityIndicator, Linking, Platform, ScrollView, Share, StyleSheet, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Attribution, figureDates, OutcomePill, ReportNotice } from '../../components/report';
-import { T, Tag, Touchable, VerifiedBadge } from '../../components/ui';
+import { deltaColor, T, Tag, Touchable, VerifiedBadge } from '../../components/ui';
 import { useCompanyReport } from '../../data/api';
-import { CHECK_LABEL, citedFigures, isVerified, type FigureMap } from '../../data/figures';
+import { CHECK_LABEL, citedFigures, isVerified, perShareFinding, sign, type FigureMap, type PerShareFinding } from '../../data/figures';
 import type { CheckResult, Figure, InputFigure, InsightReport } from '../../data/types';
 import { date, dateTime } from '../../lib/format';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -35,6 +35,8 @@ export default function EvidenceSheet() {
     );
   }
 
+  const found = perShareFinding([insight], report.figures);
+  const finding = found?.insight.id === insight.id ? found : null;
   const cited = citedFigures(insight, report.figures);
   // Inputs of a cited derived figure are shown nested under it, so list only the top level here.
   const nested = new Set(cited.flatMap((f) => (f.kind === 'derived' ? f.inputs.map((i) => i.figureId) : [])));
@@ -71,8 +73,9 @@ export default function EvidenceSheet() {
           <T weight="semibold" size={16} color={colors.link}>Done</T>
         </Touchable>
       </View>
-      <T variant="title" accessibilityRole="header">Evidence</T>
+      <T variant="title" accessibilityRole="header">{finding ? 'Evidence and math' : 'Evidence'}</T>
       <T>{insight.claim}</T>
+      {finding ? <PerShareMath finding={finding} /> : null}
       {insight.reportedBy ? <View style={{ flexDirection: 'row' }}><Tag label={`Company-reported: ${insight.reportedBy}`} /></View> : null}
 
       <ReportNotice load={load.state} response={{ ...load.data!, generatedAt: report.generatedAt }} />
@@ -243,7 +246,36 @@ function InputSource({ figure }: { figure: InputFigure }) {
   );
 }
 
+/** Original design's math table, from the served figures: sol ÷ shares = per share, then the change. */
+function PerShareMath({ finding }: { finding: PerShareFinding }) {
+  const { colors } = useTheme();
+  const rows = [
+    { sol: finding.sol.start, shares: finding.shares.start, result: finding.perShare.start },
+    { sol: finding.sol.end, shares: finding.shares.end, result: finding.perShare.end },
+  ];
+  return (
+    <View>
+      {rows.map(({ sol, shares, result }) => (
+        <View key={result.id} style={[styles.mathRow, { borderBottomColor: colors.border }]}>
+          <T variant="caption" muted style={{ width: 84 }}>{sol.kind === 'input' ? date(sol.measuredAt) : ''}</T>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T tabular>{sol.display} ÷ {shares.display} shares</T>
+            <T variant="heading" tabular>= {result.display} SOL / share</T>
+          </View>
+        </View>
+      ))}
+      <View style={[styles.between, { paddingVertical: space.md, alignItems: 'baseline' }]}>
+        <T>Change per share</T>
+        <T variant="heading" size={24} lineHeight={28} tabular color={deltaColor(colors, sign(finding.change.value))}>
+          {finding.change.display}
+        </T>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  mathRow: { flexDirection: 'row', gap: 10, paddingVertical: space.md, borderBottomWidth: 1 },
   sheet: { flexGrow: 1, paddingHorizontal: space.xl, gap: 14 },
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3 },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },

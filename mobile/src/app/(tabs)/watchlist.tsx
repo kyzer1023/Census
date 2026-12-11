@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
 import { Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
-import { CompanyRow } from '../../components/CompanyRow';
+import { CompanyRow } from '../../components/rows';
 import { Card, ScreenHeader, T, Touchable } from '../../components/ui';
 import { useCompanies } from '../../data/api';
+import { marketListFields } from '../../data/market';
 import type { CompanyListItem } from '../../data/types';
 import { useWatchlist, type AlertKey } from '../../state/watchlist';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -47,7 +48,7 @@ export default function WatchlistScreen() {
           {companies.length ? (
             <Card style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
               {companies.map((item, i) => (
-                <CompanyRow key={item.company.id} item={item} last={i === companies.length - 1} />
+                <CompanyRow key={item.company.id} item={item} market={marketListFields(item.company.id)} last={i === companies.length - 1} />
               ))}
             </Card>
           ) : (
@@ -82,7 +83,7 @@ export default function WatchlistScreen() {
             ))}
           </Card>
           <T variant="caption" muted style={{ paddingHorizontal: space.xs }}>
-            Alerts aren't connected to the backend yet. When they are, each alert will show the filing or CoinGecko date, which can be days after the trade.
+            Alerts fire when CoinGecko or a filing records a change, which can be days after the trade. Each alert shows that date. Alerts need a backend notification service, which isn't in the MVP yet.
           </T>
         </View>
       </View>

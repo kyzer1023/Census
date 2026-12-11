@@ -3,8 +3,10 @@ import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { OutcomePill } from '../components/report';
-import { BackButton, Card, Segmented, T, Touchable, VerifiedBadge } from '../components/ui';
+import { BackButton, BadgePill, Card, Segmented, T, Touchable } from '../components/ui';
 import { API_BASE } from '../data/api';
+import { useSummary } from '../data/market';
+import { date } from '../lib/format';
 import { useTheme, type Appearance } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
 
@@ -12,6 +14,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, appearance, setAppearance } = useTheme();
+  const { data: summary, sample: summarySample } = useSummary();
 
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
@@ -38,6 +41,9 @@ export default function SettingsScreen() {
 
         <Section title="DATA">
           <Card style={{ paddingVertical: space.xs, gap: 0 }}>
+            <Row label="Holdings and changes" value="CoinGecko API" />
+            <Row label="Snapshot" value={`${date(summary.snapshotDate)}${summarySample ? ' (sample)' : ''}`} />
+            <Row label="Coverage" value={`${summary.datasetCompanyCount} companies`} />
             <Row label="Census API" value={API_BASE === null ? 'Not configured (sample data)' : API_BASE || 'This site'} />
             <Row label="Filings" value="SEC EDGAR" />
             <Row label="Holdings and SOL price" value="CoinGecko API" />
@@ -59,8 +65,12 @@ export default function SettingsScreen() {
         <Section title="WHAT THE LABELS MEAN">
           <Card>
             <View style={styles.badgeRow}>
-              <VerifiedBadge />
+              <BadgePill badge="verified" />
               <T style={{ flex: 1 }}>A team member checked this figure against the company's own filing. Figures without it are unchecked by a person.</T>
+            </View>
+            <View style={styles.badgeRow}>
+              <BadgePill badge="reported" />
+              <T style={{ flex: 1 }}>As recorded by CoinGecko, with its source link. Not yet checked by us.</T>
             </View>
             <View style={styles.badgeRow}>
               <OutcomePill outcome="pass" />
