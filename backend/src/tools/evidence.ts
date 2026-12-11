@@ -8,7 +8,7 @@ const scales: Record<string, number> = {
   thousand: 3, k: 3, million: 6, m: 6, billion: 9, b: 9, bn: 9, trillion: 12, t: 12,
 };
 const numeric = /(?:(?<!\d)[-+](?:\p{Sc}\s*)?|\p{Sc}\s*[-+]?|(?<![\p{L}\d.,]))(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:\s*(?:thousand|million|billion|trillion|bn|[kmbt])\b)?(?:\s*%)?(?![\p{L}\d]|[.,]\d)/giu;
-const solUnit = /^\s*(?:SOL\b|solana\b)(?:\s+(?:per\s+(?:adjusted\s+|common\s+)*shares?\b|and\s+(?:SOL\s+)?equivalents\b))?/i;
+const solUnit = /^\s*(?:SOL\b|solana\b)(?:\s+(?:per\s+(?:(?:adjusted|common|basic|diluted|fully diluted)\s+)*shares?\b|and\s+(?:SOL\s+)?equivalents\b))?/i;
 const shareUnit = /^\s*(?:(?:adjusted|common|ordinary|preferred|fully diluted)\s+)*shares?\b/i;
 const dollarUnit = /^\s*(?:(?:U\.?S\.?)\s+)?(?:USD|dollars?)\b/i;
 const foreignUnit = /^\s*(?:EUR|GBP|JPY|CAD|AUD|CHF|euros?|pounds?|yen|(?:Canadian|Australian) dollars?)\b/i;
@@ -21,6 +21,8 @@ const datePattern = new RegExp("\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(" + months.joi
   ") (\\d{1,2})(?:,? (\\d{4}))?)(?!\\d)", "gi");
 const quarterLabel = /\bQ[1-4](?:['’]\d{2}|\s+\d{4})\b/gi;
 const dateConnector = /^(?:[,\s-]|and\b|through\b|to\b|versus\b|vs\.?\b)+$/i;
+const listConnector = /^\s*(?:,\s*(?:and\s+)?|and\s+)$/i;
+const comparisonMarker = /\b(?:(?:as\s+)?compared\s+(?:with|to)|(?:up|down)\s+from|versus|vs\.?|relative\s+to|from(?=\s+(?:about\s+|approximately\s+)?[-+\d.\p{Sc}])(?!\s+\d{4}-\d{2}-\d{2}\b))(?=\s)/giu;
 const followingDate = /^\s*(?:(?:issued and\s+)?outstanding\s+)?(?:on|at|as of|as at)\s+$/i;
 const precedingDate = /^\s*(?:\([^()]+\)\s*)?:?\s*$/;
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
@@ -130,12 +132,19 @@ export function filingMatch(text: string, claim: {
       });
       if (rowIndex < 0) continue;
       context = rows[rowIndex];
-      header = rows.slice(0, rowIndex).findLast(row => datesIn(row).length > 1);
+      header = rows.slice(0, rowIndex).findLast(row => datesIn(row).some(date => date.date));
       break;
     }
 
-    const dates = datesIn(context);
-    const local = amountsIn(context, dates).filter(sameKind);
+    const markers = [...context.matchAll(comparisonMarker)];
+    const position = amount.start - offset;
+    const clause = {
+      start: markers.findLast(marker => marker.index < position)?.index ?? 0,
+      end: markers.find(marker => marker.index > position)?.index ?? context.length,
+    };
+    const contextualDates = datesIn(context);
+    const dates = contextualDates.filter(date => contains(clause, date));
+    const local = amountsIn(context, contextualDates).filter(candidate => contains(clause, candidate) && sameKind(candidate));
     const current = local.findIndex(candidate => candidate.start + offset === amount.start);
     if (current === -1) return false;
     const dateMatches = (date: ReturnType<typeof datesIn>[number]) => {
@@ -147,20 +156,25 @@ export function filingMatch(text: string, claim: {
         supportDates.some(support => support.date === asOf) &&
         dateSpans.some(support => support.end >= span.start - 650 && support.start <= span.end + 650);
     };
-    if (dates.length === 1) return dateMatches(dates[0]);
-    if (dates.length > 1) {
-      if (local.length === dates.length) {
+    if (dates.length === 1 && local.length === 1) return dateMatches(dates[0]);
+    if (dates.length) {
+      if (!markers.length && dates.length > 1 && local.length === dates.length) {
         if (/\brespectively\b/i.test(context)) return dates[current].date === asOf;
         const grouped = local[local.length - 1].end < dates[0].start || dates[dates.length - 1].end < local[0].start;
-        if (grouped) return dateMatches(dates[current]);
+        const listed = (items: Span[]) => items.slice(1).every((item, i) =>
+          listConnector.test(context.slice(items[i].end, item.start)));
+        if (grouped && listed(dates) && listed(local.map(value => ({ ...value, end: value.unitEnd })))) {
+          return dateMatches(dates[current]);
+        }
       }
+      if (markers.length && dates.length !== 1) return false;
       const value = local[current];
       const linked = dates.filter(date =>
         (value.unitEnd <= date.start && followingDate.test(context.slice(value.unitEnd, date.start))) ||
         (date.end <= value.start && precedingDate.test(context.slice(date.end, value.start))));
-      if (linked.length) return linked.length === 1 && dateMatches(linked[0]);
-      return local.length === dates.length && dateMatches(dates[current]);
+      return linked.length === 1 && dateMatches(linked[0]);
     }
+    if (markers.length) return false;
     if (header) {
       const headerDates = datesIn(header);
       return !!normalizedDate && header.includes(normalizedDate) && headerDates.length === local.length &&

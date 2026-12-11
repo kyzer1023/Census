@@ -160,6 +160,43 @@ test("filing evidence pairs date and value lists in either order", () => {
   }
 });
 
+test("filing comparisons bind values only to dates in their own clauses", () => {
+  const comparison = "As of June 30, 2026, we held 100 SOL, compared with 200 SOL at the end of the previous quarter.";
+  const interval = "Between June 30, 2026 and September 30, 2026, holdings reached 200 SOL, up from 100 SOL";
+  const datedComparison = "As of June 30, 2026, we held 100 SOL, versus 200 SOL on March 31, 2026.";
+  const ambiguous = "As of June 30, 2026, the report discussed 100 SOL and 200 SOL.";
+  for (const [passage, value, asOf, dateBound] of [
+    [comparison, "100", "2026-06-30", true],
+    [comparison, "200", "2026-06-30", false],
+    [interval, "200", "2026-06-30", false],
+    [datedComparison, "100", "2026-06-30", true],
+    [datedComparison, "200", "2026-03-31", true],
+    [datedComparison, "200", "2026-06-30", false],
+    [ambiguous, "100", "2026-06-30", false],
+  ] as const) {
+    assert.deepEqual(filingMatch(passage, { passage, value, asOf, unit: "SOL" }),
+      { passageFound: true, valueFound: true, dateFound: true, dateBound }, passage + " (" + value + ")");
+  }
+});
+
+test("a table row can bind to its single dated header", () => {
+  const datePassage = "As of June 30, 2026";
+  const passage = "SOL holdings 200";
+  const claim = { passage, datePassage, value: "200", asOf: "2026-06-30", unit: "SOL" as const };
+  const filing = datePassage + " " + passage;
+  assert.equal(filingMatch(filing, claim, [[datePassage, passage]]).dateBound, true);
+  assert.equal(filingMatch(filing, claim, [[passage]]).dateBound, false);
+});
+
+test("filing units recognize SOL per fully diluted share and other qualified shares", () => {
+  for (const basis of ["fully diluted", "basic", "diluted", "adjusted"]) {
+    const passage = "As of June 30, 2026, the issuer reported 0.25 SOL per " + basis + " share.";
+    const claim = { passage, value: "0.25", asOf: "2026-06-30" };
+    assert.equal(filingMatch(passage, { ...claim, unit: "SOL_per_share" }).dateBound, true);
+    assert.equal(filingMatch(passage, { ...claim, unit: "SOL" }).valueFound, false);
+  }
+});
+
 test("filing numbers reject adjacent unit and currency conflicts even outside the citation", () => {
   for (const [amount, passage, value, unit, binds] of [
     ["200 shares outstanding", "200", "200", "SOL", false],
