@@ -1,5 +1,5 @@
 import { decimal, serialize } from "../calc/rational.ts";
-import type { MeasureId } from "../report/types.ts";
+import type { MeasureId, Unit } from "../report/types.ts";
 import { isDate, normalizePassage } from "./sec.ts";
 
 export interface FilingMatch { passageFound: boolean; valueFound: boolean; dateFound: boolean; dateBound: boolean }
@@ -65,9 +65,9 @@ function* passageSpans(text: string, passage: string) {
 }
 
 export function filingMatch(text: string, claim: {
-  value: string; asOf: string; passage: string; datePassage?: string; measure?: MeasureId;
+  value: string; asOf: string; passage: string; datePassage?: string; measure?: MeasureId; unit?: Unit;
 }, tables: string[][] = []): FilingMatch {
-  const { value, asOf, datePassage, measure } = claim;
+  const { value, asOf, datePassage, measure, unit } = claim;
   const normalized = normalizePassage(text);
   const passage = normalizePassage(claim.passage);
   const normalizedDate = datePassage && normalizePassage(datePassage);
@@ -84,12 +84,15 @@ export function filingMatch(text: string, claim: {
       ({ ...amount, start: amount.start + offset, end: amount.end + offset })).filter(amount => contains(span, amount));
     return { span, amounts };
   });
-  const valueFound = cited.some(({ amounts }) => amounts.some(amount => amount.value === target));
+  const matches = (amount: ReturnType<typeof amountsIn>[number]) =>
+    amount.value === target && (unit === undefined || amount.format === "number" ||
+      (amount.format === "currency" ? unit === "USD" || unit === "USD_per_SOL" : unit === "percent"));
+  const valueFound = cited.some(({ amounts }) => amounts.some(matches));
   if (!passageFound || !valueFound || !dateFound) return { passageFound, valueFound, dateFound, dateBound: false };
 
   const segments = sentences.segment(normalized);
   const dateBound = cited.some(({ span, amounts }) => amounts.some(amount => {
-    if (amount.value !== target) return false;
+    if (!matches(amount)) return false;
     const local = amounts.filter(other => other.format === amount.format);
     const segment = segments.containing(amount.start);
     const context = segment?.segment ?? passage;

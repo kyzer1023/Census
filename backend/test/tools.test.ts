@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { dfdvFilings, dfdvProfile } from "../src/companies/profiles.ts";
 import { parseConfig } from "../src/config.ts";
+import { sourceRecomputation } from "../src/verify/checks.ts";
 import { filingMatch } from "../src/tools/evidence.ts";
 import { createServices } from "../src/tools/services.ts";
 import { createToolSession } from "../src/tools/session.ts";
@@ -258,6 +259,34 @@ test("calculation accepts only derived measures", async () => {
     assert.equal((await session.call("calculate", { ...calculation, measure }, "agent")).status, "invalid");
   }
   assert.equal((await session.call("calculate", { ...calculation, measure: "relative_difference" }, "agent")).status, "ok");
+});
+
+test("Forward's dollar loan cannot back SOL holdings or a treasury valuation formed by adding SOL", async () => {
+  const url = "https://www.sec.gov/Archives/edgar/data/38264/000168316826008965/forward_8k.htm";
+  const passage = "On November 16, 2026 (the “Borrowing Date”), the Company borrowed $50,000,000 under the Facility (the “Loan”).";
+  const profile = { company: { id: "fwdi-us", name: "Forward Industries", ticker: "FWDI", secCik: "38264" } };
+  const session = createToolSession(profile, createServices(config, { fetch: async input => String(input) === url
+    ? new Response(passage) : new Response(null, { status: 404 }) }), () => false);
+  const result = await session.call("sec_fetch_document", { url }, "agent");
+  assert.equal(result.status, "ok");
+  assert.ok(result.data && typeof result.data === "object" && "documentId" in result.data);
+  const extract = { documentId: result.data.documentId, label: "Forward loan", value: "50000000", asOf: "2026-11-16", passage };
+  assert.equal((await session.call("sec_extract_figure", { ...extract, measure: "sol_holdings", unit: "USD" }, "agent")).status, "invalid");
+  const loan = await session.call("sec_extract_figure", { ...extract, measure: "other", unit: "USD" }, "agent");
+  assert.equal(loan.status, "ok");
+  assert.equal(sourceRecomputation(loan.figures, session).outcome, "pass");
+  const holdings = await session.call("sec_extract_figure", { ...extract, measure: "sol_holdings", unit: "SOL" }, "agent");
+  assert.equal(holdings.status, "ok");
+  assert.equal(sourceRecomputation(holdings.figures, session).outcome, "fail");
+  const valuation = { label: "Gross treasury USD", measure: "gross_treasury_usd", unit: "USD",
+    expression: "sol + sol", inputs: { sol: holdings.figures[0].id } };
+  assert.equal((await session.call("calculate", valuation, "agent")).status, "invalid");
+  const sum = await session.call("calculate", { ...valuation, measure: "other", unit: "SOL" }, "agent");
+  assert.equal(sum.status, "ok");
+  const relabelled = sum.figures.map(figure => ({ ...figure, measure: "gross_treasury_usd", unit: "USD" } as const));
+  const check = sourceRecomputation([...relabelled, ...holdings.figures], session);
+  assert.equal(check.check, "source_recomputation");
+  assert.deepEqual(check.evidence.mismatches.map(mismatch => mismatch.figureId), [relabelled[0].id, holdings.figures[0].id]);
 });
 
 test("the Solana tool reads only the pool configured on the company profile", async () => {

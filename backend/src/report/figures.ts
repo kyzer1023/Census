@@ -1,4 +1,5 @@
-import type { CheckResult, Figure, FigureId, MeasureId, ToolId } from "./types.ts";
+import { units } from "./types.ts";
+import type { CheckResult, Figure, FigureId, MeasureId, ToolId, Unit } from "./types.ts";
 
 export const topFiveValidatorShare = {
   label: "Top five validators' share",
@@ -19,6 +20,21 @@ export const measureLabels: Record<MeasureId, string> = {
   pool_validator_count: "Pool-wide validator count",
   relative_difference: "Relative difference",
   other: "Other disclosed measure",
+};
+export const measureUnits: Record<MeasureId, readonly Unit[]> = {
+  sol_holdings: ["SOL"],
+  adjusted_common_shares: ["shares"],
+  gross_sol_per_adjusted_share: ["SOL_per_share"],
+  net_sol_per_share_constant_price: ["percent", "SOL_per_share"],
+  coingecko_sol_per_share: ["SOL_per_share"],
+  implied_share_count: ["shares"],
+  sol_usd_price: ["USD_per_SOL"],
+  gross_treasury_usd: ["USD"],
+  pool_total_sol: ["SOL"],
+  pool_validator_concentration: ["fraction", "index"],
+  pool_validator_count: ["count"],
+  relative_difference: ["fraction", "percent"],
+  other: units,
 };
 export const perShareMeasures = new Set<MeasureId>([
   "gross_sol_per_adjusted_share", "net_sol_per_share_constant_price", "coingecko_sol_per_share",

@@ -6,7 +6,7 @@ import type {
   CheckResult, CrossSourceComparison, Figure, InputFigure, InsightDraft, PoolIdentity,
   StalenessInput, VerificationCriteria, ToolId,
 } from "../report/types.ts";
-import { measureLabels, perShareMeasures } from "../report/figures.ts";
+import { measureLabels, measureUnits, perShareMeasures } from "../report/figures.ts";
 import { ageMinutes, evaluateFreshness } from "../report/freshness.ts";
 import { isRecord } from "../tools/live.ts";
 import { dateKey } from "../tools/sec.ts";
@@ -25,15 +25,17 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
       figure.inputs.map(({ name, figureId }) => {
         const operand = byId.get(figureId);
         if (!operand) throw new Error("Missing operand.");
-        return [name, recompute(operand)];
+        return [name, { value: recompute(operand), unit: operand.unit }];
       }),
-    ));
+    ), figure.unit);
     calculated.set(figure.id, value);
     return value;
   }
   for (const figure of figures) {
     let reason: string | undefined;
-    if (figure.kind === "input") {
+    if (!measureUnits[figure.measure].includes(figure.unit)) {
+      reason = "The unit is incompatible with the figure's measure.";
+    } else if (figure.kind === "input") {
       const proof = session.proofs.get(figure.id);
       if (!proof) reason = "No tool result supports the input.";
       else if (proof.kind === "filing") {

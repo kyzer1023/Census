@@ -2,7 +2,7 @@ import { decimal, display, serialize } from "../calc/rational.ts";
 import type { Rational } from "../calc/rational.ts";
 import { evaluate } from "../calc/expression.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
-import { topFiveValidatorShare } from "../report/figures.ts";
+import { measureUnits, topFiveValidatorShare } from "../report/figures.ts";
 import type {
   Figure, DerivedFigure, InputFigure, MeasureId, PoolIdentity, Unit, ToolCallRecord, UnavailableTool,
 } from "../report/types.ts";
@@ -155,7 +155,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
       case "sec_extract_figure": {
         const { documentId, label, measure, unit, value, asOf, passage, datePassage, reportedBy } = a;
         if (typeof documentId !== "string" || !validText(label) || !isMeasure(measure, toolMeasures.sec_filing) || !isUnit(unit) ||
-          !validText(value, 100) || !isDate(asOf) || !validText(passage, 1200) ||
+          !measureUnits[measure].includes(unit) || !validText(value, 100) || !isDate(asOf) || !validText(passage, 1200) ||
           (datePassage !== undefined && !validText(datePassage, 800)) ||
           (reportedBy !== undefined && reportedBy !== profile.company.ticker)) return invalid;
         const document = documents.get(documentId);
@@ -164,7 +164,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           return "status" in issuer ? issuer : invalid;
         }
         try { decimal(value); } catch { return invalid; }
-        const match = filingMatch(document.text, { value, asOf, passage, datePassage, measure }, document.tables);
+        const match = filingMatch(document.text, { value, asOf, passage, datePassage, measure, unit }, document.tables);
         const source = { id: documentId, url: document.url, title: document.title, publisher: "SEC EDGAR" };
         const reporter = measure === "net_sol_per_share_constant_price" ? profile.company.ticker : reportedBy;
         addInput(context, {
@@ -245,20 +245,21 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
       case "calculate": {
         const { label, measure, unit, expression, inputs } = a;
         if (!validText(label) || !isMeasure(measure, toolMeasures.calculation) ||
-          !isUnit(unit) || !validText(expression, 300) || !isRecord(inputs)) return invalid;
+          !isUnit(unit) || !measureUnits[measure].includes(unit) || !validText(expression, 300) || !isRecord(inputs)) return invalid;
         const bindings = Object.entries(inputs);
         if (!bindings.length || bindings.length > 24) return invalid;
-        const operands = new Map<string, Rational>();
+        const operands = new Map<string, { value: Rational; unit: Unit }>();
         const references = [];
         for (const [name, id] of bindings) {
           if (typeof id !== "string" || !/^[a-z_][a-z0-9_]*$/i.test(name)) return invalid;
-          const figure = values.get(id);
-          if (!figure) return invalid;
-          operands.set(name, figure);
+          const figure = figures.get(id);
+          const value = values.get(id);
+          if (!figure || !value) return invalid;
+          operands.set(name, { value, unit: figure.unit });
           references.push({ name, figureId: id });
         }
         let value: Rational;
-        try { value = evaluate(expression, operands); } catch { return invalid; }
+        try { value = evaluate(expression, operands, unit); } catch { return invalid; }
         const result: DerivedFigure = {
           ...base(context, { label, measure, unit }, value), kind: "derived", formula: expression, inputs: references,
         };
