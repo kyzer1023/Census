@@ -446,7 +446,10 @@
       "callId": "call-4",
       "display": "2,311,523 SOL",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "SOL and equivalents reported by DFDV, rounded to whole units."
       }
     },
     "f2": {
@@ -470,7 +473,10 @@
       "callId": "call-5",
       "display": "2,549,137 SOL",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "Quarter-end SOL and equivalents reported by DFDV."
       }
     },
     "f3": {
@@ -494,7 +500,10 @@
       "callId": "call-6",
       "display": "32,800,000",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "DFDV reported about 32.8 million adjusted common shares in August."
       }
     },
     "f4": {
@@ -517,7 +526,10 @@
       "callId": "call-7",
       "display": "40,300,000",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "DFDV reported about 40.3 million adjusted common shares at quarter-end."
       }
     },
     "f13": {
@@ -726,7 +738,10 @@
       "callId": "call-8",
       "display": "22.8%",
       "verification": {
-        "status": "unverified"
+        "status": "verified",
+        "verifiedBy": "Selina",
+        "verifiedAt": "2026-12-12",
+        "note": "DFDV reported 22.8% growth using a fixed SOL price of $117.99. The reported figure and methodology were checked, but the result could not be independently reproduced."
       }
     },
     "f15": {
