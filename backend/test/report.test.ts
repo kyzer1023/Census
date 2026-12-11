@@ -6,7 +6,7 @@ import { generateFixture } from "../scripts/fixture.ts";
 import { replayRecordings } from "../scripts/recordings.ts";
 import { ScriptedModel } from "../src/agent/model.ts";
 import { runAgent } from "../src/agent/runtime.ts";
-import { dfdvProfile } from "../src/companies/profiles.ts";
+import { dfdvFilings, dfdvProfile } from "../src/companies/profiles.ts";
 import { parseConfig } from "../src/config.ts";
 import { isReport } from "../src/report/validate.ts";
 import { createServices } from "../src/tools/services.ts";
@@ -75,6 +75,27 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   const withoutProvenance = structuredClone(stored);
   delete withoutProvenance.figures[gross.figureIds[0]];
   assert.equal(isReport(withoutProvenance), false);
+});
+
+test("two citations of the same registry record award only one badge", async () => {
+  const asOf = "2026-08-12";
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: dfdvFilings.letter })];
+    const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+    if (i === 1) return ["Gross SOL and equivalents", "Issuer-reported SOL and equivalents"].map(label => action("sec_extract_figure", {
+      documentId, label, measure: "sol_holdings", unit: "SOL", value: "2311523", asOf,
+      passage: "August 12, 2026 (Q2’26 Update) 2,311,523",
+    }));
+    return [action("submit_report", { insights: [
+      { claim: "Gross holdings were {f1}.", measure: "sol_holdings", figureIds: ["f1"], period: { kind: "historical", dates: [asOf] } },
+      { claim: "The issuer's reported holdings were {f2}.", measure: "sol_holdings", figureIds: ["f2"], period: { kind: "historical", dates: [asOf] } },
+    ] })];
+  });
+  const result = await runAgent({ profile: dfdvProfile(config), config, model, trigger: "on_demand",
+    services: createServices(config, { fetch: replay, now: () => Date.parse("2026-12-10T19:34:05Z") }) });
+  assert.equal(result.status, "completed");
+  assert.equal(result.report.insights.length, 2);
+  assert.deepEqual(Object.values(result.report.figures).filter(f => f.verification.status === "verified").map(f => f.id), ["f1"]);
 });
 
 test("a CoinGecko treasury outage keeps the DFDV filing insights and reports the unavailable comparison", async () => {

@@ -106,6 +106,7 @@ async function assemble(
   const droppedInsights: DroppedInsight[] = [];
   const crossSource = createCrossSourceCheck(profile, session, config.criteria);
   const requiredIds = new Set<string>();
+  const publishedIds = new Set<string>();
 
   for (const candidate of drafts) {
     signal.throwIfAborted();
@@ -173,6 +174,7 @@ async function assemble(
     }
     const reportedBy = inputsOf(figures).find(figure => figure.measure === draft.measure && figure.reportedBy)?.reportedBy;
     const withEvidence = reachable(evidenceIds, id => session.figures.get(id));
+    for (const figure of withEvidence) publishedIds.add(figure.id);
     const sourceIds = [...new Set(inputsOf(withEvidence).map(figure => figure.source.sourceId))];
     insights.push({
       ...draft, id: "insight-" + (insights.length + 1), figureIds: ids, checks, sourceIds,
@@ -183,12 +185,20 @@ async function assemble(
   }
   const used = reachable(requiredIds, id => session.figures.get(id));
   const sourceIds = new Set(inputsOf(used).map(figure => figure.source.sourceId));
+  const badgedRecords = new Set<string>();
   const figures: Record<string, Figure> = Object.fromEntries(used.map(figure => {
     const proof = session.proofs.get(figure.id);
-    if (proof?.kind !== "filing") return [figure.id, figure];
+    if (figure.kind !== "input" || proof?.kind !== "filing" || !publishedIds.has(figure.id)) return [figure.id, figure];
     const { passageFound, valueFound, dateFound, dateBound } = proof.match;
-    return [figure.id, passageFound && valueFound && dateFound && dateBound
-      ? { ...figure, verification: verifyManually(profile.company.id, figure) } : figure];
+    if (passageFound && valueFound && dateFound && dateBound) {
+      const verification = verifyManually(profile.company.id, figure);
+      const key = JSON.stringify([figure.measure, figure.measuredAt, figure.value]);
+      if (verification.status === "verified" && !badgedRecords.has(key)) {
+        badgedRecords.add(key);
+        return [figure.id, { ...figure, verification }];
+      }
+    }
+    return [figure.id, figure];
   }));
   return { accepted, content: {
     insights, droppedInsights, figures, sources: [...session.sources.values()].filter(source => sourceIds.has(source.id)),
