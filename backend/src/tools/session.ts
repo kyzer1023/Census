@@ -7,6 +7,7 @@ import type {
   Figure, DerivedFigure, InputFigure, MeasureId, PoolIdentity, Unit, ToolCallRecord, UnavailableTool,
 } from "../report/types.ts";
 import { units } from "../report/types.ts";
+import { isInstant } from "../report/validate.ts";
 import type { LiveSource } from "./live.ts";
 import type { SourceLink } from "../report/types.ts";
 import { isRecord } from "../tools/live.ts";
@@ -68,8 +69,11 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
   }
 
   function addInput(context: ReadContext, input: Input, source: SourceLink, proof: Proof) {
-    const { label, measure, unit } = input;
-    const figure: InputFigure = { ...input, ...base(context, { label, measure, unit }, decimal(input.value)) };
+    const { label, measure, unit, measuredAt } = input;
+    const figure: InputFigure = {
+      ...input, ...base(context, { label, measure, unit }, decimal(input.value)),
+      measuredAt: isDate(measuredAt) || isInstant(measuredAt) ? measuredAt : null,
+    };
     sources.set(source.id, source);
     figures.set(figure.id, figure);
     proofs.set(figure.id, proof);
@@ -270,7 +274,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
             figure?.kind === "input" && figure.measure === "coingecko_sol_per_share");
           const holdings = sourceFigures.find(figure => figure?.kind === "input" && figure.measure === "sol_holdings");
           if (references.length !== 2 || !perShare || holdings?.callId !== perShare.callId || decimal(perShare.value).numerator <= 0n) return invalid;
-          retrievedAt = perShare.measuredAt;
+          retrievedAt = perShare.publishedAt ?? undefined;
           figureLabel = "CoinGecko-implied shares (effective date and share basis unconfirmed)";
         }
         const result: DerivedFigure = {

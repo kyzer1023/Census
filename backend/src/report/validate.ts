@@ -19,6 +19,7 @@ export const isInstant = (value: unknown): value is string =>
   text(value) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 const timestamp = (value: unknown) => isDate(value) || isInstant(value);
+const nullableTimestamp = (value: unknown) => value === null || timestamp(value);
 
 function toolError(error: unknown) {
   return isRecord(error) && text(error.message) && member(error.code, [
@@ -51,7 +52,7 @@ function isCheck(value: unknown): value is InsightReport["insights"][number]["ch
       return Array.isArray(evidence.measures) && evidence.measures.every(item => member(item, measures));
     case "staleness":
       return Array.isArray(evidence.inputs) && evidence.inputs.every(row => isRecord(row) && id(row.figureId) &&
-        timestamp(row.measuredAt) && (row.publishedAt === null || timestamp(row.publishedAt)) &&
+        nullableTimestamp(row.measuredAt) && nullableTimestamp(row.publishedAt) &&
         (row.limitMinutes === null || finite(row.limitMinutes)) && typeof row.matches === "boolean");
     case "pool_identity":
       return Array.isArray(evidence.accounts) && evidence.accounts.every(row => isRecord(row) &&
@@ -76,7 +77,7 @@ function isFigure(value: unknown): value is InsightReport["figures"][string] {
       text(value.formula) && Array.isArray(value.inputs) && value.inputs.length > 0 && value.inputs.every(row =>
       isRecord(row) && text(row.name) && id(row.figureId) && Number(row.figureId.slice(1)) < Number(String(value.id).slice(1)));
   }
-  if (value.kind !== "input" || !timestamp(value.measuredAt) || (value.publishedAt !== null && !timestamp(value.publishedAt)) ||
+  if (value.kind !== "input" || !nullableTimestamp(value.measuredAt) || !nullableTimestamp(value.publishedAt) ||
     !member(value.sourceKind, ["filing", "coingecko_treasury", "coingecko_price", "onchain"]) ||
     !isRecord(value.source) || !text(value.source.sourceId) || !https(value.source.url) ||
     (value.source.passage !== undefined && !text(value.source.passage)) ||

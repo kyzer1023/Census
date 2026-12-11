@@ -81,7 +81,7 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   const services = createServices(config, { fetch: replay });
   const tuples = new Set<string>();
   for (const figure of badged) {
-    assert.ok(figure.kind === "input" && figure.sourceKind === "filing" && figure.source.passage);
+    assert.ok(figure.kind === "input" && figure.sourceKind === "filing" && figure.source.passage && figure.measuredAt);
     tuples.add(JSON.stringify([figure.measure, figure.measuredAt, figure.value]));
     const document = await services.sec.document(figure.source.url);
     assert.equal(document.status, "ok");
@@ -288,6 +288,65 @@ test("the agent can repair rejected claim wording while retaining accepted insig
   assert.deepEqual(result.report.insights.map(insight => insight.claim),
     ["The top-five validator share was 100%.", "CoinGecko's timestamped SOL quote was $59.26."]);
   assert.deepEqual(result.report.droppedInsights.map(({ reason, claim }) => [reason, claim]), [["duplicate", duplicate.claim]]);
+});
+
+test("revision keeps the first submission's unrelated outage and checked evidence", async () => {
+  const pool = { claim: "The pool's validator concentration was unavailable.",
+    measure: "pool_validator_concentration", figureIds: [], period: { kind: "current" } };
+  const invalidPeriod = { claim: "The SOL quote was {f2} on September 30, 2026.", measure: "sol_usd_price",
+    figureIds: ["f2"], period: { kind: "historical", dates: ["2026-09-30"] } };
+  const model = new ScriptedModel(i => {
+    if (i === 0) return [action("coingecko_sol_price", {}), action("coingecko_sol_price", {}),
+      action("solana_stake_pool", { poolAddress: config.stakePoolAddress })];
+    if (i === 3) return [action("submit_report", { insights: [
+      pool, invalidPeriod, { ...invalidPeriod, claim: "The SOL quote was 59 dollars.", figureIds: ["f1"], period: { kind: "current" } },
+    ] })];
+    return [action("submit_report", { insights: [{
+      ...invalidPeriod, claim: "The timestamped SOL quote was {f1}.", figureIds: ["f1"], period: { kind: "current" },
+    }] })];
+  });
+  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
+    services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: (input, init) =>
+      String(input) === config.solanaRpcUrl ? Promise.resolve(new Response(null, { status: 503 })) : replay(input, init) }) });
+  assert.equal(result.status, "completed");
+  assert.equal(result.report.insights[0].claim, "The timestamped SOL quote was $59.26.");
+  assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
+    [[pool.claim, "tool_unavailable"], [invalidPeriod.claim, "check_failed"]]);
+  assert.deepEqual(result.report.droppedInsights[1].checks?.find(check => check.check === "staleness")?.figureIds, ["f2"]);
+  assert.equal(result.report.figures.f2.value, "59.26");
+  assert.equal(isReport(result.report), true);
+});
+
+test("model errors, runtime errors and deadlines on revision keep the retained submission", async () => {
+  for (const interruption of ["model", "runtime", "deadline"] as const) {
+    const controller = new AbortController();
+    const current = { kind: "current" };
+    const model = new ScriptedModel(i => {
+      if (i === 0) return [action("coingecko_sol_price", {})];
+      if (i === 1) return [action("submit_report", { insights: [
+        { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: current },
+        { claim: "The quote was sixty dollars.", measure: "sol_usd_price", figureIds: ["f1"], period: current },
+      ] })];
+      if (interruption === "model") throw new Error("Revision provider failed.");
+      return [action("coingecko_sol_price", {})];
+    });
+    const services = createServices(config, { now: () => now, fetch: async () => Response.json({
+      solana: { usd: 60, last_updated_at: now / 1000 },
+    }) });
+    const price = services.gecko.price;
+    let reads = 0;
+    services.gecko.price = async () => {
+      if (++reads === 1) return price();
+      if (interruption === "runtime") throw new Error("Revision tool failed.");
+      controller.abort(new DOMException("Run interrupted.", "TimeoutError"));
+      return new Promise(() => {});
+    };
+    const result = await runAgent({ config, profile: other, model, services, trigger: "on_demand", signal: controller.signal });
+    assert.equal(result.status, "completed", interruption);
+    assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The SOL quote was $60."]);
+    assert.deepEqual(result.report.droppedInsights.map(insight => insight.reason), ["unbacked_number"]);
+    assert.equal(isReport(result.report), true);
+  }
 });
 
 const other: CompanyProfile = {
@@ -660,16 +719,25 @@ test("publication checks fixed definitions and rejects incompatible share proven
   [["f7"], ["f8"], ["f9"]]);
 });
 
-test("the run-time check distinguishes a stale quote from an unavailable measurement time", async () => {
-  const model = new ScriptedModel(i => i === 0 ? [action("coingecko_sol_price", {})] :
-    [action("submit_report", { insights: [
-      { claim: "The CoinGecko quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
-    ] })]);
+test("a current USD valuation flags an old quote and drops a missing, invalid or future quote time", async () => {
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url: source }), action("coingecko_sol_price", {})];
+    if (i === 2) return [action("sec_extract_figure", {
+      documentId: (prior[0] as { data: { documentId: string } }).data.documentId, label: "SOL", measure: "sol_holdings",
+      unit: "SOL", value: "200", asOf, passage,
+    })];
+    if (i === 3) return [action("calculate", { label: "Estimated treasury USD", measure: "gross_treasury_usd",
+      unit: "USD", expression: "holdings * price", inputs: { holdings: "f2", price: "f1" } })];
+    return [action("submit_report", { insights: [
+      { claim: "The issuer held {f2}.", measure: "sol_holdings", figureIds: ["f2"], period: { kind: "historical", dates: [asOf] } },
+      { claim: "The gross treasury USD estimate was {f3}.", measure: "gross_treasury_usd", figureIds: ["f3"], period: { kind: "current" } },
+    ] })];
+  });
   const fetchedAt = new Date(now).toISOString();
-  const services = createServices(config, { now: () => now });
+  const services = createServices(config, { now: () => now, fetch: otherFetch() });
   for (const [quotedAt, ageMinutes, outcome] of [
     [new Date(now - 61 * 60_000).toISOString(), 61, "flag"],
-    [new Date(now + 60_000).toISOString(), null, "unavailable"],
+    [new Date(now + 60 * 60_000).toISOString(), null, "unavailable"],
     ["2026-02-30", null, "unavailable"],
     [undefined, null, "unavailable"],
   ] as const) {
@@ -679,11 +747,17 @@ test("the run-time check distinguishes a stale quote from an unavailable measure
       }) } },
     });
     assert.equal(result.status, "completed");
-    const check = result.report.insights[0].checks.find(row => row.check === "staleness");
+    const valuation = result.report.insights.find(insight => insight.measure === "gross_treasury_usd");
+    assert.equal(!!valuation, outcome === "flag");
+    assert.equal(isReport(result.report), true);
+    const dropped = result.report.droppedInsights[0];
+    if (outcome === "unavailable") assert.match(dropped.detail, /unavailable as a current quote/i);
+    const check = (valuation?.checks ?? dropped.checks)?.find(row => row.check === "staleness");
     assert.equal(check?.outcome, outcome);
-    assert.deepEqual(check.evidence.inputs, [{
-      figureId: "f1", measuredAt: quotedAt, publishedAt: fetchedAt, limitMinutes: 60, ageMinutes, matches: false,
-    }]);
+    assert.deepEqual(check.evidence.inputs.find(input => input.figureId === "f1"), {
+      figureId: "f1", measuredAt: quotedAt?.includes("T") ? quotedAt : null, publishedAt: fetchedAt,
+      limitMinutes: 60, ageMinutes, matches: false,
+    });
   }
 });
 

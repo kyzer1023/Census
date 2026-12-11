@@ -156,7 +156,7 @@ export function measureDistinction(insight: InsightDraft, figures: Figure[]): Ch
   };
 }
 
-export function staleness(insight: InsightDraft, figures: Figure[], criteria: VerificationCriteria, at: number): CheckResult {
+export function staleness(insight: InsightDraft, figures: Figure[], criteria: VerificationCriteria, at: number) {
   const cited = inputsOf(figures);
   const period = insight.period;
   const current = period.kind === "current" ? evaluateFreshness(cited, criteria, at) : undefined;
@@ -165,20 +165,23 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
     const age = evaluated ? evaluated.ageMinutes : ageMinutes(figure.measuredAt, at);
     const matches = evaluated ? evaluated.status === "fresh"
       : figure.measure !== "coingecko_sol_per_share" && age !== null &&
-        period.kind === "historical" && period.dates.includes(dateKey(figure.measuredAt));
+        period.kind === "historical" && figure.measuredAt !== null && period.dates.includes(dateKey(figure.measuredAt));
     return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt,
       limitMinutes: evaluated?.limitMinutes ?? null, ageMinutes: age, matches };
   });
-  const outcome = current?.outcome ?? (inputs.some(input => input.ageMinutes !== null && !input.matches) ? "fail"
+  const unavailableCurrent = current?.inputs.some((input, index) => input.status === "unavailable" &&
+    (cited[index].measure !== "coingecko_sol_per_share" || ageMinutes(cited[index].measuredAt, at) === null)) ?? false;
+  const outcome = unavailableCurrent ? "unavailable" : current?.outcome ?? (inputs.some(input => input.ageMinutes !== null && !input.matches) ? "fail"
     : inputs.some(input => input.ageMinutes === null) ? "unavailable" : "pass");
   const summary = outcome === "unavailable" ? "Some input measurement times were missing, invalid or in the future."
     : period.kind === "historical"
       ? outcome === "pass" ? "The inputs match the stated historical measurement dates." : "Some inputs fall outside the stated historical dates."
       : outcome === "pass" ? "All input measurement times meet their staleness limits." : "Some input measurement times fall outside their staleness limits.";
-  return {
+  const check: Extract<CheckResult, { check: "staleness" }> = {
     check: "staleness", outcome, summary,
     figureIds: inputs.map(input => input.figureId), evidence: { inputs },
   };
+  return { check, unavailableCurrent };
 }
 
 export function poolIdentity(profile: CompanyProfile, figures: Figure[], session: ToolSession): CheckResult | undefined {
@@ -226,9 +229,7 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     return pending;
   };
 
-  async function compare(filing: InputFigure, other: InputFigure): Promise<CrossSourceComparison> {
-    const filingDate = dateKey(filing.measuredAt);
-    const otherDate = dateKey(other.measuredAt);
+  async function compare(filing: InputFigure, filingDate: string, other: InputFigure, otherDate: string): Promise<CrossSourceComparison> {
     const row = {
       filingFigureId: filing.id, otherFigureId: other.id, filingDate, otherDate, disclosureUrl: other.source.disclosureUrl,
     };
@@ -264,6 +265,7 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     const comparisons: CrossSourceComparison[] = [];
     const unavailableTools = new Set<ToolId>();
     for (const filing of eligible) {
+      if (filing.measuredAt === null) continue;
       const filingDate = dateKey(filing.measuredAt);
       const missing = { filingFigureId: filing.id, filingDate, basis: "none", outcome: "unavailable" } as const;
       const response = await (filing.measure === "sol_holdings" ? recent(filingDate)
@@ -280,7 +282,8 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
       }
       if (filing.measure === "sol_holdings") {
         const other = inputsOf(response.figures)[0];
-        comparisons.push(other ? await compare(filing, other) : { ...missing, reason: "no_record" });
+        const otherDate = other?.source.recordDate;
+        comparisons.push(otherDate ? await compare(filing, filingDate, other, otherDate) : { ...missing, reason: "no_record" });
       } else {
         const amount = inputsOf(response.figures).find(figure => figure.measure === "sol_holdings");
         const perShare = response.figures.find(figure => figure.measure === "coingecko_sol_per_share");
