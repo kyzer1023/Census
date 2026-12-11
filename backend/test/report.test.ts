@@ -185,6 +185,29 @@ test("a fixed top-five pool metric can be named only when its figure supports th
   assert.deepEqual(result.report.droppedInsights.map(insight => insight.reason), ["unbacked_number", "unbacked_number"]);
 });
 
+test("the agent can repair rejected claim wording while retaining accepted insights", async () => {
+  const draft = (claim: string, measure: string, figureIds: string[]) =>
+    ({ claim, measure, figureIds, period: { kind: "current" } });
+  const quote = draft("CoinGecko quoted SOL at {f1} at nineteen hours UTC.", "sol_usd_price", ["f1"]);
+  const pool = draft("The top-five validator share was {f5}.", "pool_validator_concentration", ["f5"]);
+  const model = new ScriptedModel((turn, previous) => {
+    if (turn === 0) return [action("coingecko_sol_price", {}),
+      action("solana_stake_pool", { poolAddress: config.stakePoolAddress })];
+    if (turn === 2) return [action("submit_report", { insights: [quote, pool] })];
+    const feedback = previous[2] as { status: string; rejected: { reason: string }[] };
+    if (feedback.status !== "revise" || feedback.rejected[0]?.reason !== "unbacked_number") return "";
+    return [action("submit_report", { insights: [
+      { ...quote, claim: "CoinGecko's timestamped SOL quote was {f1}." },
+    ] })];
+  });
+  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
+    services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: replay }) });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(insight => insight.claim),
+    ["The top-five validator share was 100%.", "CoinGecko's timestamped SOL quote was $59.26."]);
+  assert.deepEqual(result.report.droppedInsights, []);
+});
+
 const other: CompanyProfile = {
   company: { id: "sample", name: "Sample Treasury", ticker: "SAMPLE", coingeckoEntityId: "sample" },
 };

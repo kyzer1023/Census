@@ -83,9 +83,10 @@ function instructions(profile: CompanyProfile) {
     "In each insight claim, write one sentence and replace each numerical figure with a placeholder such as {f1}. Digits are also allowed in dates (YYYY-MM-DD or Month D, YYYY) and reporting periods such as the second half of 2026.",
     "Do not spell out numbers, magnitudes, fractions, or multipliers in claims. Use placeholders for those quantities too.",
     "The term top-five validator share is allowed when its corresponding pool tool figure is cited. Still use a placeholder for its value.",
+    "Keep clock times in figure evidence. Refer to a timestamped quote or on-chain read in the claim without spelling out the time.",
     "Identify the measure and attribute company-reported net figures. Gross and net per-share measures use different inputs.",
     "For historical insights set dates to their measurement dates. For current insights use fresh data with source timestamps.",
-    "Use submit_report to finish. Provide no chat, recommendations, or actions. Verification status comes from Census.",
+    "Use submit_report to finish. If it requests revisions, submit replacements only for the listed rejected claims. Accepted claims are retained. Provide no chat, recommendations, or actions. Verification status comes from Census.",
     JSON.stringify(profile),
   ].join("\n");
 }
@@ -95,6 +96,7 @@ async function assemble(
   signal: AbortSignal, containsSecret: (value: unknown) => boolean,
 ) {
   const insights: Insight[] = [];
+  const accepted: InsightDraft[] = [];
   const droppedInsights: DroppedInsight[] = [];
   const crossSource = createCrossSourceCheck(profile, session, config.criteria);
   const requiredIds = new Set<string>();
@@ -171,6 +173,7 @@ async function assemble(
       claim: claim.replace(placeholders, (_, id: string) => session.figures.get(id)?.display ?? ""),
       measureLabel: measureLabels[draft.measure], reportedBy,
     });
+    accepted.push({ ...draft, figureIds: ids });
   }
   const used = reachable(requiredIds, id => session.figures.get(id));
   const sourceIds = new Set(inputsOf(used).map(figure => figure.source.sourceId));
@@ -181,7 +184,9 @@ async function assemble(
     return [figure.id, passageFound && valueFound && dateFound && dateBound
       ? { ...figure, verification: verifyManually(profile.company.id, figure) } : figure];
   }));
-  return { insights, droppedInsights, figures, sources: [...session.sources.values()].filter(source => sourceIds.has(source.id)) };
+  return { accepted, content: {
+    insights, droppedInsights, figures, sources: [...session.sources.values()].filter(source => sourceIds.has(source.id)),
+  } };
 }
 
 export async function runAgent(options: {
@@ -200,30 +205,49 @@ export async function runAgent(options: {
     instructions: instructions(profile),
     input: [{ role: "user", content: "Research " + profile.company.name + " and submit a report." }],
   };
+  let firstSubmission: Awaited<ReturnType<typeof assemble>> | undefined;
+  const finish = ({ content }: Awaited<ReturnType<typeof assemble>>): AgentResult => {
+    if (!content.insights.length) return failed("no_insights");
+    const generatedAt = new Date(services.now()).toISOString();
+    const report: InsightReport = {
+      schemaVersion: 2, reportId: profile.company.id + "-" + id, company: profile.company, generatedAt,
+      run: { id, trigger, startedAt, finishedAt: generatedAt, model: model.identity },
+      ...content, unavailableTools: [...session.unavailable.values()],
+      toolCalls: session.toolCalls, criteria: config.criteria,
+    };
+    return containsSecret(report) ? failed("internal_error") : { status: "completed", report };
+  };
   let stage: "model" | "runtime" = "runtime";
   try {
     for (let turn = 0; turn < config.agentMaxSteps; turn++) {
       stage = "model";
       const next = await untilAborted(() => model.next(conversation, modelTools, signal), signal);
       stage = "runtime";
-      if (!("toolCalls" in next)) return failed("no_report");
+      if (!("toolCalls" in next)) return firstSubmission ? finish(firstSubmission) : failed("no_report");
       conversation.input.push(...next.output);
       for (const call of next.toolCalls) {
         const { name, arguments: args } = call;
         const drafts = name === "submit_report" && acceptsShape(name, args) ? args.insights : undefined;
         if (Array.isArray(drafts) && drafts.length <= 12) {
-          const assembled = await untilAborted(() => assemble(drafts, session, profile,
+          const retained = firstSubmission?.accepted ?? [];
+          const acceptedClaims = new Set(retained.map(draft => draft.claim));
+          const candidates = retained.length ? [...retained, ...drafts.filter(draft =>
+            !acceptedClaims.has(parseDraft(draft)?.claim ?? ""))].slice(0, 12) : drafts;
+          const assembled = await untilAborted(() => assemble(candidates, session, profile,
             config, services.now, signal, containsSecret), signal);
-          if (!assembled.insights.length) return failed("no_insights");
-          const generatedAt = new Date(services.now()).toISOString();
-          const report: InsightReport = {
-            schemaVersion: 2, reportId: profile.company.id + "-" + id, company: profile.company, generatedAt,
-            run: { id, trigger, startedAt, finishedAt: generatedAt, model: model.identity },
-            ...assembled, unavailableTools: [...session.unavailable.values()],
-            toolCalls: session.toolCalls, criteria: config.criteria,
-          };
-          if (containsSecret(report)) return failed("internal_error");
-          return { status: "completed", report };
+          const rejected = assembled.content.droppedInsights.filter(draft => draft.reason !== "tool_unavailable");
+          if (!firstSubmission && turn + 1 < config.agentMaxSteps && rejected.length) {
+            firstSubmission = assembled;
+            conversation.input.push({
+              type: "function_call_output", call_id: call.id,
+              output: JSON.stringify({ status: "revise", rejected: rejected.map(({ claim, reason, detail, checks }) => ({
+                claim, reason, detail,
+                mismatches: checks?.find(check => check.check === "source_recomputation")?.evidence.mismatches.slice(0, 3),
+              })) }),
+            });
+            continue;
+          }
+          return finish(assembled);
         }
 
         const result = isFunction(name) && name !== "submit_report"
@@ -236,7 +260,7 @@ export async function runAgent(options: {
         });
       }
     }
-    return failed("step_limit");
+    return firstSubmission?.content.insights.length ? finish(firstSubmission) : failed("step_limit");
   } catch {
     return failed(signal.aborted ? "run_timeout" : stage === "model" ? "llm_error" : "internal_error");
   }
