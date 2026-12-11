@@ -11,7 +11,6 @@ import { ageMinutes, evaluateFreshness } from "../report/freshness.ts";
 import { isRecord } from "../tools/live.ts";
 import { dateKey } from "../tools/sec.ts";
 import type { ToolSession } from "../tools/session.ts";
-import { holdingsPerimeter } from "./holdings-perimeters.ts";
 
 export const inputsOf = (figures: Figure[]) => figures.filter((figure): figure is InputFigure => figure.kind === "input");
 
@@ -187,11 +186,6 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
       return { ...row, basis: "carried_forward", gapDays, outcome: "unavailable", reason: "earlier_record_only" };
     }
     const exact = { ...row, basis: "exact_date" } as const;
-    const filingPerimeter = holdingsPerimeter(filing);
-    const otherPerimeter = holdingsPerimeter(other);
-    if (filingPerimeter && otherPerimeter && filingPerimeter !== otherPerimeter) {
-      return { ...exact, outcome: "unavailable", reason: "incompatible_perimeter" };
-    }
     if (filing.value === "0") {
       return other.value === "0" ? { ...exact, outcome: "pass", match: "exact" }
         : { ...exact, outcome: "unavailable", reason: "zero_reference" };
@@ -258,7 +252,8 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
       ? [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate +
         ") was unavailable because " + comparisonReasons[reason]]
       : []);
-    const headline = outcome === "flag" ? "An exact-date CoinGecko balance differs from the filing beyond the tolerance."
+    const headline = outcome === "flag" ? "An exact-date CoinGecko balance differs from the filing beyond the tolerance. " +
+      "The sources may differ in measurement date or holdings perimeter."
       : outcome === "pass" ? "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance."
         : "CoinGecko corroboration was unavailable.";
     return {
@@ -276,7 +271,6 @@ const comparisonReasons: Record<NonNullable<CrossSourceComparison["reason"]>, st
   no_record: "no provider record was available",
   conflicting_records: "provider records disagree for the same date",
   unknown_denominator: "CoinGecko's share denominator and its date are unconfirmed",
-  incompatible_perimeter: "the two sources cover different holdings",
   zero_reference: "the filing balance was zero",
   tool_outage: "the CoinGecko tool was unavailable",
 };

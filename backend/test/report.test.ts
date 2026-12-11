@@ -399,7 +399,7 @@ test("a cross-check outage keeps the insight and its completed disagreement", as
   assert.deepEqual(result.report.unavailableTools.map(item => item.tool), ["coingecko_treasury"]);
 });
 
-test("the same-date SOL Strategies balance that includes liquid-staked SOL cannot corroborate native SOL", async () => {
+test("an exact-date SOL Strategies disagreement flags and retains both sourced holdings", async () => {
   const url = "https://www.sec.gov/Archives/edgar/data/1846839/000110465926078609/tm2619131d1_ex99-1.htm";
   const disclosure = "https://solstrategies.io/press-releases/sol-strategies-march-2026-monthly-business-update";
   const date = "2026-03-31";
@@ -427,11 +427,13 @@ test("the same-date SOL Strategies balance that includes liquid-staked SOL canno
   const result = await runAgent({ config, profile, model, services, trigger: "on_demand" });
   assert.equal(result.status, "completed");
   const check = result.report.insights[0].checks.find(check => check.check === "cross_source");
-  assert.equal(check?.outcome, "unavailable");
+  assert.equal(check?.outcome, "flag");
+  assert.match(check.summary, /may differ in measurement date or holdings perimeter/);
   assert.deepEqual(check.evidence.comparisons, [{
     filingFigureId: "f1", otherFigureId: "f2", filingDate: date, otherDate: date, disclosureUrl: disclosure,
-    basis: "exact_date", outcome: "unavailable", reason: "incompatible_perimeter",
+    differenceFigureId: "f3", basis: "exact_date", outcome: "flag", match: "beyond_tolerance",
   }]);
+  assert.deepEqual(check.figureIds.map(id => result.report.figures[id].display), ["441,915 SOL", "533,040 SOL", "20.62%"]);
 });
 
 test("exact-date comparisons handle the tolerance boundary and zero filing balances", async () => {
