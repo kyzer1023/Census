@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { AgentModel } from "../src/agent/model.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { generateFixture } from "../scripts/fixture.ts";
@@ -285,7 +286,17 @@ function oneCompanyModel(options: { variant?: "holdings" | "compare" | "history"
 }
 
 test("the same runtime researches a second company and shows implied shares with an unknown basis", async () => {
-  const result = await runAgent({ config, profile: other, model: oneCompanyModel({ additionalDrafts: true }),
+  const scripted = oneCompanyModel({ additionalDrafts: true });
+  const model: AgentModel = {
+    identity: scripted.identity,
+    next(conversation) {
+      assert.match(conversation.instructions, /issuer's exact share basis in each share input label and each claim/);
+      assert.match(conversation.instructions, /source's holdings perimeter in the label and claim/);
+      assert.match(conversation.instructions, /Avoid repeating a unit after a placeholder that displays it/);
+      return scripted.next(conversation);
+    },
+  };
+  const result = await runAgent({ config, profile: other, model,
     services: createServices(config, { fetch: otherFetch(), now: () => now }), trigger: "schedule" });
   assert.equal(result.status, "completed");
   assert.equal(result.report.company.ticker, "SAMPLE");

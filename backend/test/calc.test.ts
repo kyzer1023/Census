@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluate } from "../src/calc/expression.ts";
-import { decimal, serialize } from "../src/calc/rational.ts";
+import { decimal, display, serialize } from "../src/calc/rational.ts";
 import type { Unit } from "../src/report/types.ts";
 
 const amount = (value: string, unit: Unit = "fraction") => ({ value: decimal(value), unit });
@@ -42,4 +42,12 @@ test("calculations cancel dimensions and account for the scale of percent operan
     assert.throws(() => evaluate(expression, new Map(Object.entries({ holdings, quote })), "USD"));
   }
   assert.throws(() => evaluate("holdings + holdings", new Map(Object.entries({ holdings })), "USD"));
+});
+
+test("display preserves at least three significant digits for small ratios", () => {
+  assert.equal(display(decimal("0.00008399555615806058"), "SOL_per_share"), "0.0000840");
+  assert.equal(display(decimal("0.00000012345"), "SOL_per_share"), "0.000000123");
+  assert.equal(display(decimal("0.00000012345"), "fraction"), "0.0000123%");
+  assert.equal(display(decimal("0.00000012345"), "index"), "0.000000123");
+  assert.equal(display(decimal("0.070473"), "SOL_per_share"), "0.0705");
 });
