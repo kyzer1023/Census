@@ -237,10 +237,15 @@ function citedIds(draft: InsightDraft) {
 
 type Submission = Awaited<ReturnType<typeof assemble>>;
 
-function carryDrops(first: Submission, revision: Submission, replacements: unknown[]) {
+function carryDrops(first: Submission, revision: Submission, replacements: unknown[], containsSecret: (value: unknown) => boolean) {
   const claims = new Set<string>();
   const keys = new Set<string>();
+  let redacted = 0;
   for (const candidate of replacements) {
+    if (containsSecret(candidate)) {
+      redacted++;
+      continue;
+    }
     const draft = parseDraft(candidate);
     if (draft) {
       claims.add(draft.claim);
@@ -251,6 +256,10 @@ function carryDrops(first: Submission, revision: Submission, replacements: unkno
   }
   const carried = first.content.droppedInsights.filter(drop => {
     const key = first.droppedKeys.get(drop);
+    if (key === undefined && !drop.claim && redacted > 0) {
+      redacted--;
+      return false;
+    }
     return !claims.has(drop.claim) && (key === undefined || !keys.has(key));
   });
   revision.content.droppedInsights.unshift(...carried);
@@ -321,8 +330,7 @@ export async function runAgent(options: {
             continue;
           }
           if (firstSubmission) {
-            const replacements = candidates.slice(retained.length).filter(candidate => !containsSecret(candidate));
-            carryDrops(firstSubmission, assembled, replacements);
+            carryDrops(firstSubmission, assembled, candidates.slice(retained.length), containsSecret);
           }
           return finish(assembled);
         }
