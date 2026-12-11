@@ -143,7 +143,7 @@
             "f24",
             "f4"
           ],
-          "summary": "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance. A matching exact-date CoinGecko record cites a disclosure, so the comparison corroborates transcription. The record offers no independent measurement. SOL holdings (2026-09-30) corroboration was unavailable because CoinGecko's record is dated 2 days earlier. Issuer share count (2026-08-12) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed. Issuer share count (2026-09-30) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed.",
+          "summary": "The CoinGecko balance for 2026-08-12 matches exactly. CoinGecko lists a disclosure link for its record, so the balance may not be an independent measurement. SOL holdings (2026-09-30) corroboration was unavailable because CoinGecko's record is dated 2 days earlier. Issuer share count (2026-08-12) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed. Issuer share count (2026-09-30) corroboration was unavailable because CoinGecko's share denominator and its date are unconfirmed.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [
@@ -336,7 +336,7 @@
             "f6",
             "f25"
           ],
-          "summary": "CoinGecko corroboration was unavailable. SOL holdings (2026-12-04) corroboration was unavailable because CoinGecko's record is dated 32 days earlier.",
+          "summary": "CoinGecko corroboration was unavailable. CoinGecko lists a disclosure link for its record, so the balance may not be an independent measurement. SOL holdings (2026-12-04) corroboration was unavailable because CoinGecko's record is dated 32 days earlier.",
           "evidence": {
             "tolerance": 0.02,
             "comparisons": [

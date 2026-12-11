@@ -1,5 +1,5 @@
 import { evaluate } from "../calc/expression.ts";
-import { decimal, serialize } from "../calc/rational.ts";
+import { decimal, display, serialize } from "../calc/rational.ts";
 import type { Rational } from "../calc/rational.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
@@ -170,7 +170,7 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
     const age = evaluated ? evaluated.ageMinutes : ageMinutes(figure.measuredAt, at);
     const matches = evaluated ? evaluated.status === "fresh"
       : figure.measure !== "coingecko_sol_per_share" && age !== null &&
-        period.kind === "historical" && figure.measuredAt !== null && period.dates.includes(dateKey(figure.measuredAt));
+        period.kind === "historical" && period.dates.includes(dateKey(figure.measuredAt));
     return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt,
       limitMinutes: evaluated?.limitMinutes ?? null, ageMinutes: age, matches };
   });
@@ -273,7 +273,6 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     const comparisons: CrossSourceComparison[] = [];
     const unavailableTools = new Set<ToolId>();
     for (const filing of eligible) {
-      if (filing.measuredAt === null) continue;
       const filingDate = dateKey(filing.measuredAt);
       const missing = { filingFigureId: filing.id, filingDate, basis: "none", outcome: "unavailable" } as const;
       const response = await (filing.measure === "sol_holdings" ? recent(filingDate)
@@ -318,18 +317,27 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
       return [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate +
         ") corroboration was unavailable because " + why];
     });
-    const headline = outcome === "flag" ? "An exact-date CoinGecko balance differs from the filing beyond the tolerance. " +
-      "The sources may differ in measurement date or holdings perimeter."
-      : outcome === "pass" ? "Exact-date CoinGecko corroboration met the tolerance for at least one filing balance."
-        : "CoinGecko corroboration was unavailable.";
-    const disclosure = comparisons.some(row => row.outcome === "pass" && row.basis === "exact_date" && row.disclosureUrl)
-      ? ["A matching exact-date CoinGecko record cites a disclosure, so the comparison corroborates transcription. The record offers no independent measurement."]
+    const toleranceDisplay = display(tolerance, "fraction");
+    const matches = comparisons.flatMap(row => {
+      if (!row.match) return [];
+      const balance = "The CoinGecko balance for " + row.filingDate;
+      if (row.match === "exact") return [balance + " matches exactly."];
+      const difference = row.differenceFigureId && session.figures.get(row.differenceFigureId);
+      const gap = difference ? " by " + difference.display.replace(/^-/, "") : "";
+      return row.match === "within_tolerance" ?
+        [balance + " differs" + gap + ", within the " + toleranceDisplay + " provisional tolerance."] :
+        [balance + " differs" + gap + ", beyond the " + toleranceDisplay + " provisional tolerance. " +
+          "The sources may differ in measurement date or holdings perimeter."];
+    });
+    const headline = matches.length ? matches : ["CoinGecko corroboration was unavailable."];
+    const disclosure = comparisons.some(row => row.disclosureUrl)
+      ? ["CoinGecko lists a disclosure link for its record, so the balance may not be an independent measurement."]
       : [];
     return {
       check: "cross_source", outcome,
       figureIds: [...new Set(comparisons.flatMap(row =>
         [row.filingFigureId, row.otherFigureId, row.differenceFigureId].filter(id => id !== undefined)))],
-      summary: [headline, ...disclosure, ...unavailable.map(detail => detail + ".")].join(" "),
+      summary: [...headline, ...disclosure, ...unavailable.map(detail => detail + ".")].join(" "),
       evidence: { tolerance: criteria.crossSourceTolerance, comparisons, unavailableTools: [...unavailableTools] },
     };
   };

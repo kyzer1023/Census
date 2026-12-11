@@ -352,6 +352,43 @@ test("filing extraction accepts only measures backed by a filing", async () => {
   assert.equal(filing.status, "ok");
 });
 
+test("re-extracting the same filing citation keeps a corrected label and reporter", async () => {
+  const session = createToolSession(dfdvProfile(config), createServices(config, { fetch: replay }), () => false);
+  const document = await session.call("sec_fetch_document", { url: dfdvFilings.letter }, "agent");
+  assert.equal(document.status, "ok");
+  assert.ok(document.data && typeof document.data === "object" && "documentId" in document.data);
+  const original = {
+    documentId: document.data.documentId, label: "August SOL", measure: "sol_holdings", unit: "SOL",
+    value: "2311523", asOf: "2026-08-12", passage: "August 12, 2026 (Q2’26 Update) 2,311,523",
+  };
+  const results = [];
+  for (const args of [original, { ...original, label: "August SOL and equivalents" },
+    { ...original, label: "August SOL and equivalents", reportedBy: "DFDV" }]) {
+    const result = await session.call("sec_extract_figure", args, "agent");
+    assert.equal(result.status, "ok");
+    const [figure] = result.figures;
+    assert.equal(figure.kind, "input");
+    assert.equal(sourceRecomputation(result.figures, session).outcome, "pass");
+    results.push([figure.label, figure.reportedBy]);
+  }
+  assert.deepEqual(results, [
+    ["August SOL", undefined], ["August SOL and equivalents", undefined], ["August SOL and equivalents", "DFDV"],
+  ]);
+});
+
+test("a CoinGecko quote using milliseconds in its seconds field returns invalid_response with no figure", async () => {
+  const now = Date.parse("2026-12-10T00:00:00.000Z");
+  const session = createToolSession(dfdvProfile(config), createServices(config, {
+    fetch: async () => Response.json({ solana: { usd: 60, last_updated_at: now } }),
+    now: () => now,
+  }), () => false);
+  const result = await session.call("coingecko_sol_price", {}, "agent");
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.error.code, "invalid_response");
+  assert.equal(session.figures.size, 0);
+  assert.deepEqual(session.toolCalls[0].figureIds, []);
+});
+
 test("calculation accepts only derived measures", async () => {
   const session = createToolSession(dfdvProfile(config), createServices(config, { fetch: replay }), () => false);
   const quote = await session.call("coingecko_sol_price", {}, "agent");

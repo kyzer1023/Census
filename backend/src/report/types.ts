@@ -50,7 +50,7 @@ interface FigureBase {
 export interface InputFigure extends FigureBase {
   kind: "input";
   /** When the figure was measured. */
-  measuredAt: IsoDate | IsoDateTime | null;
+  measuredAt: IsoDate | IsoDateTime;
   /** When EDGAR published the filing or Census fetched the record. */
   publishedAt: IsoDate | IsoDateTime | null;
   sourceKind: "filing" | "coingecko_treasury" | "coingecko_price" | "onchain";
@@ -94,7 +94,7 @@ export interface CrossSourceComparison {
 }
 export interface StalenessInput {
   figureId: FigureId;
-  measuredAt: IsoDate | IsoDateTime | null;
+  measuredAt: IsoDate | IsoDateTime;
   publishedAt: IsoDate | IsoDateTime | null;
   limitMinutes: number | null;
   ageMinutes: number | null;

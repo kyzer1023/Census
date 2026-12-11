@@ -10,6 +10,7 @@ export const treasuryUrl = "https://www.coingecko.com/en/treasuries/companies";
 export const solPriceUrl = "https://www.coingecko.com/en/coins/solana";
 const entityPageSize = 250;
 const maxEntityPages = 10;
+const latestIsoTime = Date.parse("9999-12-31T23:59:59.999Z");
 
 interface HistoryRow { date: IsoDate; holdings: number; sourceUrl: string | null }
 
@@ -39,7 +40,7 @@ function number(value: unknown, minimum = 0): number {
 
 function timestamp(value: unknown, unit: number): string {
   const time = number(value, 1) * unit;
-  if (!Number.isSafeInteger(time) || time > 8_640_000_000_000_000) throw new SourceError("invalid_response");
+  if (!Number.isSafeInteger(time) || time > latestIsoTime) throw new SourceError("invalid_response");
   return new Date(time).toISOString();
 }
 

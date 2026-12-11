@@ -48,7 +48,8 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   ]), Array.from({ length: 2 }, () => ["unavailable", "none", "unknown_denominator", "implied_share_count"]));
   assert.match(cross.summary, /SOL holdings \(2026-09-30\).*CoinGecko's record is dated 2 days earlier/);
   assert.match(cross.summary, /Issuer share count \(2026-09-30\).*denominator/);
-  assert.match(cross.summary, /CoinGecko.*cites a disclosure.*corroborates transcription/);
+  assert.match(cross.summary, /2026-08-12.*matches exactly/);
+  assert.match(cross.summary, /CoinGecko.*disclosure link.*may not be an independent measurement/);
   assert.equal(net.reportedBy, "DFDV");
   assert.equal(net.measure, "net_sol_per_share_constant_price");
   assert.match(net.claim, /rose 22.8%/);
@@ -118,6 +119,20 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.equal(isReport(withoutProvenance), false);
 });
 
+test("reports reject null and invalid measurement times in figures and staleness evidence", () => {
+  for (const measuredAt of [null, "+058913-01-01T00:00:00.000Z", "2026-02-30"]) {
+    const report = structuredClone(stored);
+    const [figureId] = report.insights[0].figureIds;
+    report.figures[figureId].measuredAt = measuredAt;
+    assert.equal(isReport(report), false);
+
+    const stale = structuredClone(stored);
+    stale.insights[0].checks.find((check: { check: string }) => check.check === "staleness")
+      .evidence.inputs[0].measuredAt = measuredAt;
+    assert.equal(isReport(stale), false);
+  }
+});
+
 test("distinct DFDV findings reuse figures and badges for identical filing citations", async () => {
   const asOf = "2026-08-12";
   const model = new ScriptedModel((i, prior) => {
@@ -138,8 +153,8 @@ test("distinct DFDV findings reuse figures and badges for identical filing citat
       return [
         action("sec_extract_figure", { ...august, label: "August gross SOL and equivalents" }),
         action("sec_extract_figure", { ...september, label: "September gross SOL and equivalents" }),
-        action("sec_extract_figure", { ...august, label: "August issuer-reported SOL and equivalents" }),
-        action("sec_extract_figure", { ...september, label: "September issuer-reported SOL and equivalents" }),
+        action("sec_extract_figure", { ...august, label: "August gross SOL and equivalents" }),
+        action("sec_extract_figure", { ...september, label: "September gross SOL and equivalents" }),
       ];
     }
     return [action("submit_report", { insights: [
@@ -302,6 +317,20 @@ test("a fixed top-five pool metric can be named only when its figure supports th
   assert.deepEqual(result.report.droppedInsights.map(insight => insight.reason), ["unbacked_number", "unbacked_number"]);
 });
 
+test("the recorded DFDV pool publishes distinct top-validator share and HHI insights", async () => {
+  const model = new ScriptedModel(i => i === 0
+    ? [action("solana_stake_pool", { poolAddress: config.stakePoolAddress })]
+    : [action("submit_report", { insights: [
+      "The top validator's share was {f3}.", "The pool's HHI was {f5}.",
+    ].map(claim => ({ claim, figureIds: [], measure: "pool_validator_concentration", period: { kind: "current" } })) })]);
+  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
+    services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: replay }) });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.report.insights.map(insight => insight.claim),
+    ["The top validator's share was 100%.", "The pool's HHI was 1.00."]);
+  assert.deepEqual(result.report.droppedInsights, []);
+});
+
 test("the agent can repair rejected claim wording while retaining accepted insights", async () => {
   const draft = (claim: string, measure: string, figureIds: string[]) =>
     ({ claim, measure, figureIds, period: { kind: "current" } });
@@ -327,31 +356,32 @@ test("the agent can repair rejected claim wording while retaining accepted insig
   assert.deepEqual(result.report.droppedInsights.map(({ reason, claim }) => [reason, claim]), [["duplicate", duplicate.claim]]);
 });
 
-test("revision keeps the first submission's unrelated outage and checked evidence", async () => {
+test("repairing an unknown figure leaves only unrelated drops that were not offered for revision", async () => {
   const pool = { claim: "The pool's validator concentration was unavailable.",
     measure: "pool_validator_concentration", figureIds: [], period: { kind: "current" } };
-  const invalidPeriod = { claim: "The SOL quote was {f2} on September 30, 2026.", measure: "sol_usd_price",
-    figureIds: ["f2"], period: { kind: "historical", dates: ["2026-09-30"] } };
-  const model = new ScriptedModel(i => {
-    if (i === 0) return [action("coingecko_sol_price", {}), action("coingecko_sol_price", {}),
-      action("solana_stake_pool", { poolAddress: config.stakePoolAddress })];
-    if (i === 3) return [action("submit_report", { insights: [
-      pool, invalidPeriod, { ...invalidPeriod, claim: "The SOL quote was 59 dollars.", figureIds: ["f1"], period: { kind: "current" } },
-    ] })];
-    return [action("submit_report", { insights: [{
-      ...invalidPeriod, claim: "The timestamped SOL quote was {f1}.", figureIds: ["f1"], period: { kind: "current" },
-    }] })];
-  });
-  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
-    services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: (input, init) =>
-      String(input) === config.solanaRpcUrl ? Promise.resolve(new Response(null, { status: 503 })) : replay(input, init) }) });
-  assert.equal(result.status, "completed");
-  assert.equal(result.report.insights[0].claim, "The timestamped SOL quote was $59.26.");
-  assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
-    [[pool.claim, "tool_unavailable"], [invalidPeriod.claim, "check_failed"]]);
-  assert.deepEqual(result.report.droppedInsights[1].checks?.find(check => check.check === "staleness")?.figureIds, ["f2"]);
-  assert.equal(result.report.figures.f2.value, "59.26");
-  assert.equal(isReport(result.report), true);
+  const quote = { claim: "The quote was {f9}.", measure: "sol_usd_price",
+    figureIds: ["f9"], period: { kind: "current" } };
+  for (const withOutage of [false, true]) {
+    const model = new ScriptedModel((i, previous) => {
+      if (i === 0) return [action("coingecko_sol_price", {}),
+        ...(withOutage ? [action("solana_stake_pool", { poolAddress: config.stakePoolAddress })] : [])];
+      if (i === (withOutage ? 2 : 1)) {
+        return [action("submit_report", { insights: withOutage ? [pool, quote] : [quote] })];
+      }
+      const feedback = previous.at(-1) as { status: string; rejected: { claim: string }[] };
+      assert.equal(feedback.status, "revise");
+      assert.deepEqual(feedback.rejected.map(item => item.claim), [quote.claim]);
+      return [action("submit_report", { insights: [{ ...quote, claim: "The quote was {f1}.", figureIds: ["f1"] }] })];
+    });
+    const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
+      services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: (input, init) =>
+        String(input) === config.solanaRpcUrl ? Promise.resolve(new Response(null, { status: 503 })) : replay(input, init) }) });
+    assert.equal(result.status, "completed");
+    assert.equal(isReport(result.report), true);
+    assert.equal(result.report.insights[0].claim, "The quote was $59.26.");
+    assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
+      withOutage ? [[pool.claim, "tool_unavailable"]] : []);
+  }
 });
 
 test("model errors, runtime errors and deadlines on revision keep the retained submission", async () => {
@@ -678,12 +708,14 @@ test("exact-date comparisons handle the tolerance boundary and zero filing balan
       return upstream(input, init);
     } }) });
   assert.equal(result.status, "completed");
-  const rows = result.report.insights.map(insight =>
-    insight.checks.find(check => check.check === "cross_source")?.evidence.comparisons[0]);
+  const comparisons = result.report.insights.map(insight => insight.checks.find(check => check.check === "cross_source"));
+  const rows = comparisons.map(check => check?.evidence.comparisons[0]);
   assert.deepEqual(rows.map(row => [row?.outcome, row?.match, row?.reason, Boolean(row?.differenceFigureId)]), [
     ["pass", "within_tolerance", undefined, true], ["pass", "exact", undefined, false],
     ["unavailable", undefined, "zero_reference", false],
   ]);
+  assert.match(comparisons[0]?.summary ?? "", /differs by 2%, within the 2% provisional tolerance/);
+  assert.match(comparisons[1]?.summary ?? "", /matches exactly/);
 });
 
 test("publication rejects swapped filing cells, a wrong period, and values outside the cited row", async () => {
@@ -813,7 +845,7 @@ test("publication checks fixed definitions and rejects incompatible share proven
   [["f7"], ["f8"], ["f9"]]);
 });
 
-test("a current USD valuation flags an old quote and drops a missing, invalid or future quote time", async () => {
+test("a current USD valuation flags an old quote and drops a future quote", async () => {
   const model = new ScriptedModel((i, prior) => {
     if (i === 0) return [action("sec_fetch_document", { url: source }), action("coingecko_sol_price", {})];
     if (i === 2) return [action("sec_extract_figure", {
@@ -828,17 +860,16 @@ test("a current USD valuation flags an old quote and drops a missing, invalid or
     ] })];
   });
   const fetchedAt = new Date(now).toISOString();
-  const services = createServices(config, { now: () => now, fetch: otherFetch() });
-  for (const [quotedAt, ageMinutes, outcome] of [
-    [new Date(now - 61 * 60_000).toISOString(), 61, "flag"],
-    [new Date(now + 60 * 60_000).toISOString(), null, "unavailable"],
-    ["2026-02-30", null, "unavailable"],
-    [undefined, null, "unavailable"],
+  const upstream = otherFetch();
+  for (const [time, ageMinutes, outcome] of [
+    [now - 61 * 60_000, 61, "flag"],
+    [now + 60 * 60_000, null, "unavailable"],
   ] as const) {
     const result = await runAgent({ config, profile: other, model, trigger: "on_demand",
-      services: { ...services, gecko: { ...services.gecko, price: async () => ({
-        status: "ok", data: { usd: 60, quotedAt: quotedAt as string }, fetchedAt,
-      }) } },
+      services: createServices(config, { now: () => now, fetch: (input, init) =>
+        String(input).includes("/simple/price?") ? Promise.resolve(Response.json({
+          solana: { usd: 60, last_updated_at: time / 1000 },
+        })) : upstream(input, init) }),
     });
     assert.equal(result.status, "completed");
     const valuation = result.report.insights.find(insight => insight.measure === "gross_treasury_usd");
@@ -849,7 +880,7 @@ test("a current USD valuation flags an old quote and drops a missing, invalid or
     const check = (valuation?.checks ?? dropped.checks)?.find(row => row.check === "staleness");
     assert.equal(check?.outcome, outcome);
     assert.deepEqual(check.evidence.inputs.find(input => input.figureId === "f1"), {
-      figureId: "f1", measuredAt: quotedAt?.includes("T") ? quotedAt : null, publishedAt: fetchedAt,
+      figureId: "f1", measuredAt: new Date(time).toISOString(), publishedAt: fetchedAt,
       limitMinutes: 60, ageMinutes, matches: false,
     });
   }
