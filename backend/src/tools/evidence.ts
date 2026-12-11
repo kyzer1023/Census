@@ -85,7 +85,7 @@ export function filingMatch(text: string, claim: {
     return { span, amounts };
   });
   const valueFound = cited.some(({ amounts }) => amounts.some(amount => amount.value === target));
-  if (!passageFound || !valueFound) return { passageFound, valueFound, dateFound, dateBound: false };
+  if (!passageFound || !valueFound || !dateFound) return { passageFound, valueFound, dateFound, dateBound: false };
 
   const segments = sentences.segment(normalized);
   const dateBound = cited.some(({ span, amounts }) => amounts.some(amount => {
@@ -146,5 +146,5 @@ export function filingMatch(text: string, claim: {
     return Boolean(segment && supportDates.length === 1 && supportDates[0].date === asOf &&
       dateSpans.some(support => contains({ start: segment.index, end: segment.index + segment.segment.length }, support)));
   }));
-  return { passageFound, valueFound, dateFound: dateFound || dateBound, dateBound };
+  return { passageFound, valueFound, dateFound, dateBound };
 }

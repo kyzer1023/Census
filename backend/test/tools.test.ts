@@ -84,6 +84,15 @@ test("Selina's five handoff passages bind to their filing dates", async () => {
   }
 });
 
+test("a respectively sentence still requires the citation to name its date", () => {
+  const passage = "32.8 million and 40.3 million adjusted shares, respectively.";
+  const filing = "The August 12 and September 30, 2026 calculations use approximately " + passage;
+  const quote = { passage, asOf: "2026-09-30", value: "40300000" };
+  assert.deepEqual(filingMatch(filing, quote),
+    { passageFound: true, valueFound: true, dateFound: false, dateBound: false });
+  assert.equal(filingMatch(filing, { ...quote, passage: filing }).dateBound, true);
+});
+
 test("SEC rejects URLs outside its allowlist before sending a request, and never follows redirects", async () => {
   const accessed: string[] = [];
   const session = createToolSession(dfdvProfile(config), createServices(config, {
