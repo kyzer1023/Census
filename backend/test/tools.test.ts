@@ -204,6 +204,9 @@ test("treasury history selects the dated balance, preserves attribution and cach
   assert.equal(holding.measuredAt, "2026-11-02");
   assert.equal(holding.value, "2600948");
   assert.equal(share.value, "0.07973476639284999");
+  assert.equal(share.measuredAt, "2026-12-10T19:34:05.000Z");
+  assert.equal(share.source.recordDate, undefined);
+  assert.match(share.label, /effective date and share basis unconfirmed/);
   assert.equal(holding.attribution?.text, "Data provided by CoinGecko");
   const history = await session.call("coingecko_holdings_history", { entityId: "defi-dev", asOf: "2026-09-30" }, "agent");
   assert.equal(history.status, "ok");

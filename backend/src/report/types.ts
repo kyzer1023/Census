@@ -62,6 +62,7 @@ export interface InputFigure extends FigureBase {
 
 export interface DerivedFigure extends FigureBase {
   kind: "derived";
+  retrievedAt?: IsoDateTime;
   /** Expression evaluated with the named figure inputs. */
   formula: string;
   inputs: { name: string; figureId: FigureId }[];

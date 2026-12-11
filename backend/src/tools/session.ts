@@ -201,8 +201,9 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           const record = { recordDate, disclosureUrl };
           apiInput(context, entry("CoinGecko reported SOL", "sol_holdings", "SOL"), result.data.holdings, timing, link, record);
           if (result.data.solPerShare !== null) {
-            apiInput(context, entry("CoinGecko reported SOL per share", "coingecko_sol_per_share", "SOL_per_share"),
-              result.data.solPerShare, timing, link, record);
+            apiInput(context, entry("CoinGecko reported SOL per share (effective date and share basis unconfirmed)",
+              "coingecko_sol_per_share", "SOL_per_share"), result.data.solPerShare,
+            { ...timing, measuredAt: result.fetchedAt }, link);
           }
           return record;
         }
@@ -260,8 +261,20 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         }
         let value: Rational;
         try { value = evaluate(expression, operands, unit); } catch { return invalid; }
+        let retrievedAt: string | undefined;
+        let figureLabel = label;
+        if (measure === "implied_share_count") {
+          const sourceFigures = references.map(({ figureId }) => figures.get(figureId));
+          const perShare = sourceFigures.find((figure): figure is InputFigure =>
+            figure?.kind === "input" && figure.measure === "coingecko_sol_per_share");
+          const holdings = sourceFigures.find(figure => figure?.kind === "input" && figure.measure === "sol_holdings");
+          if (references.length !== 2 || !perShare || holdings?.callId !== perShare.callId || decimal(perShare.value).numerator <= 0n) return invalid;
+          retrievedAt = perShare.measuredAt;
+          figureLabel = "CoinGecko-implied shares (effective date and share basis unconfirmed)";
+        }
         const result: DerivedFigure = {
-          ...base(context, { label, measure, unit }, value), kind: "derived", formula: expression, inputs: references,
+          ...base(context, { label: figureLabel, measure, unit }, value), kind: "derived", formula: expression, inputs: references,
+          ...(retrievedAt && { retrievedAt }),
         };
         figures.set(result.id, result);
         context.figures.push(result);

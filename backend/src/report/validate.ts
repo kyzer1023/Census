@@ -72,7 +72,8 @@ function isFigure(value: unknown): value is InsightReport["figures"][string] {
   if (verified.status !== "unverified" && (verified.status !== "verified" || verified.verifiedBy !== "Selina" ||
     !isDate(verified.verifiedAt) || !text(verified.note))) return false;
   if (value.kind === "derived") {
-    return text(value.formula) && Array.isArray(value.inputs) && value.inputs.length > 0 && value.inputs.every(row =>
+    return (value.retrievedAt === undefined || isInstant(value.retrievedAt)) &&
+      text(value.formula) && Array.isArray(value.inputs) && value.inputs.length > 0 && value.inputs.every(row =>
       isRecord(row) && text(row.name) && id(row.figureId) && Number(row.figureId.slice(1)) < Number(String(value.id).slice(1)));
   }
   if (value.kind !== "input" || !timestamp(value.measuredAt) || (value.publishedAt !== null && !timestamp(value.publishedAt)) ||

@@ -798,7 +798,7 @@
       }
     },
     "f24": {
-      "label": "CoinGecko-implied common shares",
+      "label": "CoinGecko-implied shares (effective date and share basis unconfirmed)",
       "measure": "implied_share_count",
       "unit": "shares",
       "value": "32619998.9999999964764428026819",
@@ -821,7 +821,8 @@
           "name": "per_share",
           "figureId": "f23"
         }
-      ]
+      ],
+      "retrievedAt": "2026-12-10T19:34:04.473Z"
     },
     "f22": {
       "kind": "input",
@@ -853,16 +854,14 @@
     },
     "f23": {
       "kind": "input",
-      "label": "CoinGecko reported SOL per share",
+      "label": "CoinGecko reported SOL per share (effective date and share basis unconfirmed)",
       "measure": "coingecko_sol_per_share",
       "unit": "SOL_per_share",
-      "measuredAt": "2026-11-02",
+      "measuredAt": "2026-12-10T19:34:04.473Z",
       "publishedAt": "2026-12-10T19:34:04.473Z",
       "sourceKind": "coingecko_treasury",
       "value": "0.07973476639284999",
       "source": {
-        "recordDate": "2026-11-02",
-        "disclosureUrl": "https://www.globenewswire.com/news-release/2026/11/02/3393117/0/en/defi-development-corp-surpasses-2-6-million-sol-as-chad-s-14-annualized-dividend-rate-takes-effect.html",
         "sourceId": "cg-treasury-defi-dev",
         "url": "https://www.coingecko.com/en/treasuries/companies"
       },

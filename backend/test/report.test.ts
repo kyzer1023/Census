@@ -264,10 +264,12 @@ function oneCompanyModel(options: { variant?: "holdings" | "compare" | "history"
         : action("coingecko_treasury", { entityId: "sample" }),
     ];
     const period = { kind: "historical", dates: [asOf] };
-    const make = (claim: string, figureIds: string[], measure = "gross_sol_per_adjusted_share", periodKind = period) =>
+    const make = (claim: string, figureIds: string[], measure = "gross_sol_per_adjusted_share",
+      periodKind: { kind: string; dates?: string[] } = period) =>
       ({ claim, figureIds, measure, period: periodKind });
     const primary = options.variant === "compare"
-      ? make("Gross SOL per adjusted share was {f6} and CoinGecko's SOL per share was {f8}.", ["f6", "f8"])
+      ? make("Gross SOL per adjusted share was {f6} and CoinGecko's SOL per share of {f8} has an unconfirmed effective date.",
+        ["f6", "f8"], "gross_sol_per_adjusted_share", { kind: "current" })
       : options.variant === "history"
         ? make("Gross SOL per adjusted share was {f6} and CoinGecko reported {f7}.", ["f6", "f7"])
         : make("Gross SOL per adjusted share was {f6}.", ["f6"]);
@@ -307,6 +309,10 @@ test("the same runtime researches a second company and shows implied shares with
   const shares = cross.evidence.comparisons[1].otherFigureId;
   assert.ok(shares);
   assert.equal(result.report.figures[shares].value, "80");
+  const implied = result.report.figures[shares];
+  assert.equal(implied.kind, "derived");
+  assert.equal(implied.retrievedAt, new Date(now).toISOString());
+  assert.match(implied.label, /effective date and share basis unconfirmed/);
   assert.equal(cross.evidence.comparisons[1].reason, "unknown_denominator");
   assert.equal(result.report.toolCalls.find(call => call.figureIds.includes(shares))?.initiator, "runtime");
   assert.equal(result.report.insights.length, 1);
