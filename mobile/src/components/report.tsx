@@ -7,6 +7,7 @@ import {
   CHECK_LABEL,
   checksFor,
   citedFigures,
+  inputsOf,
   isVerified,
   worstOutcome,
   OUTCOME_LABEL,
@@ -100,7 +101,12 @@ export function FigureRow({ figure, figures, insight, last }: {
       {figure.kind === 'input' ? (
         <T variant="caption" muted>{figureDates(figure)}</T>
       ) : (
-        <T variant="caption" muted>Calculated: {figure.formula}</T>
+        <>
+          <T variant="caption" muted>Calculated: {figure.formula}</T>
+          {inputsOf(figure, figures).map((input) => (
+            <T key={input.id} variant="caption" muted>{input.label}: {figureDates(input)}</T>
+          ))}
+        </>
       )}
       <View style={styles.wrap}>
         {figure.kind === 'input' && figure.reportedBy ? <Tag label={`Reported by ${figure.reportedBy}`} /> : null}
