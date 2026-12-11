@@ -196,6 +196,20 @@ test("one balance-sheet row date applies across its columns", () => {
   assert.equal(filingMatch(passage, claim).dateBound, false);
 });
 
+test("a dated caption applies only to the table that follows it", () => {
+  const caption = "The following table presents the Company's digital assets holdings as of September 30, 2026:";
+  const rows = ["Quantity Quantity Staked Cost Basis (in thousands) Fair Value (in thousands)",
+    "SOL(1) 1,911,358 1,733,490 $ 386,835 $ 225,636", "Locked PIPE SOL 217,741 217,741 46,335 25,704",
+    "Total digital assets 2,129,099 1,951,231 $ 433,170 $ 251,340"];
+  const table = rows.join(" ");
+  const passage = caption + " " + table;
+  const claim = { passage, value: "2129099", asOf: "2026-09-30", unit: "SOL" as const };
+  assert.equal(filingMatch(passage, claim, [rows]).dateBound, true);
+  assert.equal(filingMatch(passage, { ...claim, passage: rows[3], datePassage: caption }, [rows]).dateBound, true);
+  const unrelated = caption + " An unrelated sentence separates the caption and the data. " + table;
+  assert.equal(filingMatch(unrelated, { ...claim, passage: rows[3], datePassage: caption }, [rows]).dateBound, false);
+});
+
 test("filing units recognize SOL per fully diluted share and other qualified shares", () => {
   for (const basis of ["fully diluted", "basic", "diluted", "adjusted"]) {
     const passage = "As of June 30, 2026, the issuer reported 0.25 SOL per " + basis + " share.";

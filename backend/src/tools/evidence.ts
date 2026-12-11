@@ -114,27 +114,38 @@ export function filingMatch(text: string, claim: {
   if (!passageFound || !valueFound || !dateFound) return { passageFound, valueFound, dateFound, dateBound: false };
 
   const segments = sentences.segment(normalized);
-  const tableRows = tables.map(table => table.map(normalizePassage));
+  const layouts = tables.map(table => {
+    let start = 0;
+    const rows = table.map(normalizePassage).filter(Boolean).map(text => {
+      const row = { text, start };
+      start += text.length + 1;
+      return row;
+    });
+    return { rows, text: rows.map(row => row.text).join(" ") };
+  });
   const dateBound = cited.some(({ span, amounts }) => amounts.some(amount => {
     if (!matches(amount)) return false;
     const sameKind = (candidate: Amount) => compatible(candidate) && candidate.format === amount.format;
     const segment = segments.containing(amount.start);
     let offset = segment?.index ?? span.start;
     let context = segment?.segment ?? passage;
-    let tableRow = false;
-    let header: string | undefined;
-    for (const rows of tableRows) {
-      const rowIndex = rows.findIndex(row => {
-        const location = [...passageSpans(row, passage)].find(cited =>
-          span.start >= cited.start && normalized.startsWith(row, span.start - cited.start));
-        if (!location) return false;
-        offset = span.start - location.start;
+    let tableStart: number | undefined;
+    let header: (typeof layouts)[number]["rows"][number] | undefined;
+    const token = normalized.slice(amount.start, amount.end);
+    for (const layout of layouts) {
+      const rowIndex = layout.rows.findIndex(row => [...passageSpans(row.text, token)].some(location => {
+        const start = amount.start - location.start - row.start;
+        if (start < 0 || !normalized.startsWith(layout.text, start)) return false;
+        tableStart = start;
+        offset = start + row.start;
         return true;
-      });
+      }));
       if (rowIndex < 0) continue;
-      tableRow = true;
-      context = rows[rowIndex];
-      header = rows.slice(0, rowIndex).findLast(row => datesIn(row).some(date => date.date));
+      context = layout.rows[rowIndex].text;
+      header = layout.rows.slice(0, rowIndex).findLast(row => {
+        const dates = datesIn(row.text);
+        return dates.some(date => date.date) && !amountsIn(row.text, dates).some(sameKind);
+      });
       break;
     }
 
@@ -149,17 +160,19 @@ export function filingMatch(text: string, claim: {
     const local = amountsIn(context, contextualDates).filter(candidate => contains(clause, candidate) && sameKind(candidate));
     const current = local.findIndex(candidate => candidate.start + offset === amount.start);
     if (current === -1) return false;
+    const citesDate = (date: Span, start: number) => {
+      const absolute = { start: date.start + start, end: date.end + start };
+      return contains(span, absolute) || dateSpans.some(support => contains(support, absolute));
+    };
     const dateMatches = (date: ReturnType<typeof datesIn>[number]) => {
       const absolute = { start: date.start + offset, end: date.end + offset };
-      if (date.date === asOf) {
-        return contains(span, absolute) || dateSpans.some(support => contains(support, absolute));
-      }
+      if (date.date === asOf) return citesDate(date, offset);
       return !date.year && date.day === asOf.slice(5) && contains(span, absolute) &&
         supportDates.some(support => support.date === asOf) &&
         dateSpans.some(support => support.end >= span.start - 650 && support.start <= span.end + 650);
     };
     if (dates.length === 1 && (local.length === 1 ||
-      (tableRow && !markers.length && dates[0].end <= local[0].start))) return dateMatches(dates[0]);
+      (tableStart !== undefined && !markers.length && dates[0].end <= local[0].start))) return dateMatches(dates[0]);
     if (dates.length) {
       if (!markers.length && dates.length > 1 && local.length === dates.length) {
         if (/\brespectively\b/i.test(context)) return dates[current].date === asOf;
@@ -178,11 +191,19 @@ export function filingMatch(text: string, claim: {
       return linked.length === 1 && dateMatches(linked[0]);
     }
     if (markers.length) return false;
-    if (header) {
-      const headerDates = datesIn(header);
-      return !!normalizedDate && header.includes(normalizedDate) && headerDates.length === local.length &&
-        headerDates.every(date => supportDates.some(support => support.date === date.date)) &&
-        headerDates[current].date === asOf;
+    if (tableStart !== undefined) {
+      if (header) {
+        const headerDates = datesIn(header.text);
+        const headerStart = tableStart + header.start;
+        return headerDates.length === local.length &&
+          headerDates.every(date => date.date && citesDate(date, headerStart)) &&
+          headerDates[current].date === asOf;
+      }
+      const start = Math.max(0, tableStart - 800);
+      const caption = normalized.slice(start, tableStart);
+      const date = datesIn(caption).at(-1);
+      if (date?.date === asOf && /\b(?:as of|as at)\s+$/i.test(caption.slice(0, date.start)) &&
+        /^\s*:\s*$/.test(caption.slice(date.end))) return citesDate(date, start);
     }
     if (measure === "net_sol_per_share_constant_price" && amount.format === "percent") {
       return dateSpans.some(support => {
