@@ -72,7 +72,7 @@ The scheduler starts a company batch when the configured backend starts and wait
 | `LLM_API_KEY` | Backend bearer key. Leave empty to serve reports with the agent disabled. |
 | `LLM_HTTP_HEADERS` | Optional JSON object of extra provider headers. |
 | `AGENT_MAX_STEPS` | `40` model turns per run. |
-| `AGENT_RUN_TIMEOUT_MS` | `300000` milliseconds per run. |
+| `AGENT_RUN_TIMEOUT_MS` | `600000` milliseconds per run. |
 | `AGENT_SCHEDULE_MINUTES` | `360` minutes between batches. `0` disables scheduling. |
 | `AGENT_MAX_COMPANIES` | `10` companies per scheduled batch, starting with DFDV. |
 | `AGENT_ADMIN_TOKEN` | Optional bearer token for the server trigger. |

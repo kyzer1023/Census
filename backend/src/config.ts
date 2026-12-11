@@ -108,7 +108,7 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     reportStoreDir: reportStoreDir ? resolve(reportStoreDir) : undefined,
     agentAdminToken,
     agentMaxSteps: boundedNumber(env, "AGENT_MAX_STEPS", 40, 1, 160),
-    agentRunTimeoutMs: boundedNumber(env, "AGENT_RUN_TIMEOUT_MS", 300_000, 1, 1_800_000),
+    agentRunTimeoutMs: boundedNumber(env, "AGENT_RUN_TIMEOUT_MS", 600_000, 1, 1_800_000),
     agentScheduleMinutes: boundedNumber(env, "AGENT_SCHEDULE_MINUTES", 360, 0, 10080),
     agentMaxCompanies: boundedNumber(env, "AGENT_MAX_COMPANIES", 10, 1, 100),
     criteria: {
