@@ -378,6 +378,41 @@ test("a cross-check outage keeps the insight and its completed disagreement", as
   assert.deepEqual(result.report.unavailableTools.map(item => item.tool), ["coingecko_treasury"]);
 });
 
+test("the same-date SOL Strategies balance that includes liquid-staked SOL cannot corroborate native SOL", async () => {
+  const url = "https://www.sec.gov/Archives/edgar/data/1846839/000110465926062847/tm2614311d1_ex99-1.htm";
+  const disclosure = "https://solstrategies.io/press-releases/sol-strategies-march-2026-monthly-business-update";
+  const date = "2026-03-31";
+  const passage = "The company held 441,915 SOL as of March 31, 2026.";
+  const profile = { company: { id: "hodl-cn", name: "SOL Strategies", ticker: "HODL",
+    secCik: "1846839", coingeckoEntityId: "sol-strategies" } };
+  const services = createServices(config, { now: () => now, fetch: async input => {
+    if (String(input) === url) return new Response(passage);
+    if (String(input).endsWith("/transaction_history")) return Response.json({ transactions: [
+      { date: Date.parse(date), coin_id: "solana", holding_balance: 533040, source_url: disclosure },
+    ] });
+    return new Response(null, { status: 404 });
+  } });
+  const model = new ScriptedModel((i, prior) => {
+    if (i === 0) return [action("sec_fetch_document", { url })];
+    const documentId = (prior[0] as { data: { documentId: string } }).data.documentId;
+    if (i === 1) return [action("sec_extract_figure", {
+      documentId, label: "Native SOL holdings", measure: "sol_holdings", unit: "SOL", value: "441915", asOf: date, passage,
+    })];
+    return [action("submit_report", { insights: [
+      { claim: "The issuer's native SOL holdings were {f1}.", measure: "sol_holdings",
+        figureIds: ["f1"], period: { kind: "historical", dates: [date] } },
+    ] })];
+  });
+  const result = await runAgent({ config, profile, model, services, trigger: "on_demand" });
+  assert.equal(result.status, "completed");
+  const check = result.report.insights[0].checks.find(check => check.check === "cross_source");
+  assert.equal(check?.outcome, "unavailable");
+  assert.deepEqual(check.evidence.comparisons, [{
+    filingFigureId: "f1", otherFigureId: "f2", filingDate: date, otherDate: date, disclosureUrl: disclosure,
+    basis: "exact_date", outcome: "unavailable", reason: "incompatible_perimeter",
+  }]);
+});
+
 test("exact-date comparisons handle the tolerance boundary and zero filing balances", async () => {
   const model = new ScriptedModel((i, prior) => {
     if (i === 0) return [action("sec_fetch_document", { url: source })];

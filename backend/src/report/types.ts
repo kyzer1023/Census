@@ -88,7 +88,8 @@ export interface CrossSourceComparison {
   gapDays?: number;
   match?: "exact" | "within_tolerance" | "beyond_tolerance";
   disclosureUrl?: string;
-  reason?: "earlier_record_only" | "no_record" | "conflicting_records" | "unknown_denominator" | "zero_reference" | "tool_outage";
+  reason?: "earlier_record_only" | "no_record" | "conflicting_records" | "unknown_denominator" |
+    "incompatible_perimeter" | "zero_reference" | "tool_outage";
   outcome: CheckOutcome;
 }
 export interface StalenessInput {
