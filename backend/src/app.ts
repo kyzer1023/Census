@@ -135,13 +135,14 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
         const listed = await companies();
         const evaluatedAt = now();
         const items = listed.flatMap(({ company }) => {
-          const { usingFixture, report } = store.response(company);
+          const { usingFixture, report, lastRunStatus, lastRunError, unavailableTools } = store.response(company);
           if (!report) return [];
           return withFreshness(report, evaluatedAt).insights.map(insight => {
             const ids = [...insight.figureIds, ...insight.checks.flatMap(checkFigureIds)];
             const figures = Object.fromEntries(reachable(ids, id => report.figures[id]).map(figure => [figure.id, figure]));
             const sources = report.sources.filter(source => insight.sourceIds.includes(source.id));
-            return { company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture, insight, figures, sources };
+            return { company, reportId: report.reportId, generatedAt: report.generatedAt, usingFixture,
+              lastRunStatus, lastRunError, unavailableTools, insight, figures, sources };
           });
         });
         send(200, { items });

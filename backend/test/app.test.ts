@@ -52,7 +52,9 @@ async function readFixture() {
 const fixture = await readFixture();
 const body = async <T>(response: Response) => await response.json() as T;
 type DirectoryJson = { agentConfigured: boolean; companies: CompanyListItem[] };
-type FeedJson = { items: { company: { id: string }; insight: Insight; figures: Record<string, Figure>; sources: SourceLink[] }[] };
+type FeedJson = { items: ({
+  company: { id: string }; reportId: string; insight: Insight; figures: Record<string, Figure>; sources: SourceLink[];
+} & Pick<CompanyReportResponse, "lastRunStatus" | "lastRunError" | "unavailableTools">)[] };
 const config = parseConfig({});
 async function dependencies(fetch: typeof globalThis.fetch, model?: AgentModel) {
   const services = createServices(config, { fetch, now: () => Date.parse(fixture.generatedAt) });
@@ -256,6 +258,54 @@ test("the insights feed includes figures named by checks and the inputs to check
   for (const id of [comparisonOnlyId, checkOnlyId, inputOnlyId]) {
     assert.deepEqual(evidence[id], report.figures[id], "missing figure " + id);
   }
+});
+
+test("the insights feed exposes tool outages and failed refreshes on the retained report", async (t) => {
+  let modelAvailable = true;
+  const script = new ScriptedModel(i => i === 0 ? [
+    { name: "solana_stake_pool", arguments: { poolAddress: config.stakePoolAddress } },
+    { name: "coingecko_sol_price", arguments: {} },
+  ] : [{ name: "submit_report", arguments: { insights: [
+    { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+  ] } }]);
+  const model: AgentModel = { identity: script.identity, async next(conversation) {
+    if (!modelAvailable) throw new Error("Model outage");
+    return script.next(conversation);
+  } };
+  const replay = replayRecordings(config.solanaRpcUrl);
+  const deps = await dependencies((input, init) => String(input) === config.solanaRpcUrl
+    ? Promise.reject(new TypeError("RPC outage")) : replay(input, init), model);
+  const { url } = await listen(t, createHandler(deps));
+  const run = async () => {
+    const started = await deps.runner.run("dfdv", "on_demand");
+    assert.equal(started.status, "accepted");
+    return started.finished;
+  };
+  const readFeed = async () => {
+    const response = await fetch(url + "/api/insights");
+    assert.equal(response.status, 200);
+    const { items } = await body<FeedJson>(response);
+    assert.equal(items.length, 1);
+    return items[0];
+  };
+  const completed = await run();
+  assert.equal(completed.lastRunStatus, "completed");
+  const first = await readFeed();
+  assert.equal(first.lastRunStatus, "completed");
+  assert.equal(first.lastRunError, null);
+  assert.deepEqual(first.unavailableTools, completed.unavailableTools);
+  assert.deepEqual(first.unavailableTools.map(({ tool, error }) => [tool, error.code]), [["solana_stake_pool", "network_error"]]);
+
+  modelAvailable = false;
+  const failed = await run();
+  assert.equal(failed.lastRunStatus, "failed");
+  const retained = await readFeed();
+  assert.equal(retained.reportId, first.reportId);
+  assert.equal(retained.insight.claim, first.insight.claim);
+  assert.equal(retained.lastRunStatus, "failed");
+  assert.deepEqual(retained.lastRunError, failed.lastRunError);
+  assert.equal(retained.lastRunError?.code, "llm_error");
+  assert.deepEqual(retained.unavailableTools, []);
 });
 
 test("admin trigger requires a token, gives no CORS and locks the company until completion", async (t) => {
