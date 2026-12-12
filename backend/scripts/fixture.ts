@@ -38,7 +38,9 @@ function figure(previous: unknown[], index: number, position = 0): string {
 const history = { kind: "historical", dates: [start, end] };
 const current = { kind: "current" };
 
-export function benchmarkModel(poolAddress: string) {
+type ReplayOptions = { includeProviderObservation?: boolean };
+
+export function benchmarkModel(poolAddress: string, options: ReplayOptions = {}) {
   return new ScriptedModel((i, prior) => {
     const f = (turn: number, position?: number) => figure(prior, turn, position);
     const extract = (doc: number, label: string, measure: MeasureId, unit: Unit, value: string,
@@ -75,6 +77,7 @@ export function benchmarkModel(poolAddress: string) {
         "(end - start) / start", { start: f(11), end: f(12) }),
       calculate("SOL holdings growth", "relative_difference", "fraction", "(end - start) / start", { start: f(3), end: f(4) }),
       calculate("Adjusted common share growth", "relative_difference", "fraction", "(end - start) / start", { start: f(5), end: f(6) }),
+      ...(options.includeProviderObservation ? [call("coingecko_treasury", { entityId: "defi-dev" })] : []),
     ];
     const gross = f(11) && f(12) && f(14) && f(15) && f(16) ? [{
       claim: "DFDV's gross SOL per adjusted share moved from {" + f(11) + "} to {" + f(12) + "}, a change of {" + f(14) +
@@ -97,11 +100,16 @@ export function benchmarkModel(poolAddress: string) {
         : "The largest validator's share measures concentration across the dfdvSOL pool.",
       figureIds: [f(10, 2), f(10, 3), f(10, 4)].filter(Boolean), measure: "pool_validator_concentration", period: current,
     };
-    return [call("submit_report", { insights: [...gross, ...companyReported, dollars, pool] })];
+    const providerShare = options.includeProviderObservation && f(17, 1);
+    const provider = providerShare ? [{
+      claim: "CoinGecko reports {" + providerShare + "} SOL per share with an unconfirmed effective date and share denominator.",
+      figureIds: [providerShare], measure: "coingecko_sol_per_share", period: current,
+    }] : [];
+    return [call("submit_report", { insights: [...gross, ...companyReported, dollars, pool, ...provider] })];
   });
 }
 
-export async function generateFixture(fetchOverride?: typeof fetch) {
+export async function generateFixture(fetchOverride?: typeof fetch, options: ReplayOptions = {}) {
   const metadata: unknown = JSON.parse(readFileSync(new URL("capture.json", recordedDir), "utf8"));
   if (!isRecord(metadata) || typeof metadata.capturedAt !== "string" || typeof metadata.poolAddress !== "string") {
     throw new Error("The fixture capture metadata is invalid.");
@@ -110,7 +118,7 @@ export async function generateFixture(fetchOverride?: typeof fetch) {
   const config = parseConfig({ DFDVSOL_STAKE_POOL_ADDRESS: metadata.poolAddress });
   const services = createServices(config, { now: () => clock, fetch: fetchOverride ?? replayRecordings(config.solanaRpcUrl) });
   const result = await runAgent({
-    services, config, model: benchmarkModel(config.stakePoolAddress), profile: dfdvProfile(config),
+    services, config, model: benchmarkModel(config.stakePoolAddress, options), profile: dfdvProfile(config),
     trigger: "fixture", id: "fixture-" + metadata.capturedAt.slice(0, 10),
   });
   if (result.status !== "completed") throw new Error("The DFDV fixture failed with " + result.error.code + ".");

@@ -6,6 +6,29 @@ Its research objective is to investigate whether a company's digital asset treas
 
 In the Analytics MVP, a backend agent researches each company with read-only tools, checks its figures against the sources, and publishes insight reports with evidence and source links. DFDV is the first company and the benchmark the team verifies by hand. The [MVP plan](docs/mvp.md) records the agent design, team assignments, and follow-up work.
 
+## Run the combined demo
+
+On the `demo/combined` branch, use Node.js 24 or later. From the repository root, install the Expo dependencies once and start the demo.
+
+```sh
+npm --prefix mobile ci
+npm --prefix mobile run demo
+```
+
+Open [the overview](http://127.0.0.1:8787/) and follow **Full report** → **See evidence and math**. The [DFDV report](http://127.0.0.1:8787/company/dfdv) also includes a CoinGecko per-share figure with an unconfirmed date. The evidence screen separates its retrieval time from the unknown measurement date.
+
+The command exports the web app, replays recorded SEC, CoinGecko and Solana responses through the agent with a scripted model, and serves the UI and API together on loopback. It needs no credentials and keeps the report in memory. Freshness uses the current clock, so old quotes and pool readings will be flagged. Only DFDV has a report. The other companies come from the recorded directory. Market charts, activity and holdings history use labelled UI samples.
+
+Set `PORT` to change the port. Stop with Ctrl+C. Run `npm --prefix mobile test` to check the UI helpers against the replay.
+
+For a browser smoke test, keep the demo running and use a second terminal at the repository root. These commands use Playwright CLI and a local Chrome installation.
+
+```sh
+npx --yes --package @playwright/cli@0.1.26 playwright-cli -s=census-demo open http://127.0.0.1:8787/
+npx --yes --package @playwright/cli@0.1.26 playwright-cli -s=census-demo run-code --filename=mobile/test/demo.smoke.js
+npx --yes --package @playwright/cli@0.1.26 playwright-cli -s=census-demo close
+```
+
 ## Run the backend
 
 Install Node.js 24 or later. Copy [.env.example](.env.example) to a Git-ignored root `.env` if you want local overrides. Run from the repository root.
