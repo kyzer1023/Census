@@ -4,7 +4,7 @@
 // labelled sample in market-sample.ts. Screens show <SampleNote> whenever `sample` is true.
 
 import { daysBetween } from '../lib/format';
-import { useApi } from './api';
+import { DEMO, useApi } from './api';
 import { sample } from './market-sample';
 import type { Change, ChangesResponse, MarketCompany, Summary } from './market-types';
 
@@ -25,12 +25,12 @@ export const ACTIVITY_SINCE = sample.changes.since;
 
 export function useSummary(): Market<Summary> {
   const path = '/api/summary?coin=SOL';
-  return market(path, useApi<Summary>(path, sample.summary), sample.summary);
+  return market(path, useApi<Summary>(path, sample.summary, DEMO), sample.summary);
 }
 
 export function useChanges(): Market<ChangesResponse> {
   const path = `/api/changes?coin=SOL&since=${ACTIVITY_SINCE}`;
-  return market(path, useApi<ChangesResponse>(path, sample.changes), sample.changes);
+  return market(path, useApi<ChangesResponse>(path, sample.changes, DEMO), sample.changes);
 }
 
 const sampleCompany = (id: string) => sample.companies.find((c) => c.id === id);
@@ -39,7 +39,7 @@ const sampleCompany = (id: string) => sample.companies.find((c) => c.id === id);
 export function useMarketCompany(id: string): Market<MarketCompany | undefined> {
   const path = `/api/companies/${encodeURIComponent(id)}`;
   const fallback = sampleCompany(id);
-  const load = useApi<MarketCompany>(path, fallback);
+  const load = useApi<MarketCompany>(path, fallback, DEMO);
   return { data: load.data ?? fallback, sample: load.state !== 'live', endpoint: path, loading: load.state === 'loading' };
 }
 

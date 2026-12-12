@@ -2,6 +2,8 @@
 // these helpers format CoinGecko market numbers for the original UI sections.
 // Signed values always use "+" or the true minus sign "−".
 
+import type { InputFigure } from '../data/types';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const hasTime = (iso: string) => iso.length > 10;
@@ -20,6 +22,26 @@ export function dateTime(iso: string): string {
   const hh = String(t.getUTCHours()).padStart(2, '0');
   const mm = String(t.getUTCMinutes()).padStart(2, '0');
   return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}, ${hh}:${mm} UTC`;
+}
+
+/** The dates that apply to an input, kept separate: disclosure vs quote vs on-chain read. */
+export function figureDates(figure: InputFigure): string {
+  const asOf = figure.measuredAt ? `As of ${date(figure.measuredAt)}` : 'Measurement date unconfirmed';
+  switch (figure.sourceKind) {
+    case 'filing':
+      return [asOf, figure.publishedAt ? `filed ${date(figure.publishedAt)}` : null]
+        .filter(Boolean)
+        .join(' · ');
+    case 'coingecko_price':
+      return figure.measuredAt ? `SOL quote at ${dateTime(figure.measuredAt)}` : 'Quote time unconfirmed';
+    case 'coingecko_treasury':
+      return [asOf, figure.source.recordDate ? `recorded ${date(figure.source.recordDate)}` : null,
+        figure.publishedAt ? `published ${dateTime(figure.publishedAt)}` : null, `fetched ${dateTime(figure.retrievedAt)}`]
+        .filter(Boolean)
+        .join(' · ');
+    case 'onchain':
+      return figure.measuredAt ? `Read on-chain ${dateTime(figure.measuredAt)}` : 'Read time unconfirmed';
+  }
 }
 
 /** Holdings value strings like "2600948" → "2,600,948". Formatting only, no arithmetic. */

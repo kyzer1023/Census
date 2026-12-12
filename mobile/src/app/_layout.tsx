@@ -6,6 +6,8 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { T } from '../components/ui';
+import { DEMO } from '../data/api';
 import { WatchlistProvider } from '../state/watchlist';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 
@@ -36,6 +38,12 @@ function AppStack() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      {DEMO ? (
+        <T variant="caption" weight="semibold" color={colors.accentText}
+          style={{ textAlign: 'center', paddingVertical: 6, backgroundColor: colors.surface2 }}>
+          Demo · Recorded sources and sample market data
+        </T>
+      ) : null}
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="company/[id]" />

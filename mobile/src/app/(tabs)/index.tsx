@@ -55,7 +55,7 @@ export default function HomeScreen() {
   const featured = useCompanyReport(FEATURED);
   const insights = useInsights();
   const report = featured.data?.report ?? null;
-  const lead = report?.insights[0];
+  const lead = report?.insights.find((i) => i.measure === 'gross_sol_per_adjusted_share') ?? report?.insights[0];
   const others = (insights.data?.items ?? []).filter(
     (item) => !(item.company.id === FEATURED && item.insight.id === lead?.id),
   );

@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router';
 import { Linking, StyleSheet, View } from 'react-native';
 
-import type { Load } from '../data/api';
+import { DEMO, type Load } from '../data/api';
 import {
   attributionFor,
   CHECK_LABEL,
   checksFor,
   citedFigures,
+  displayChecks,
   inputsOf,
   isVerified,
   worstOutcome,
@@ -19,13 +20,12 @@ import type {
   CompanyListItem,
   CompanyReportResponse,
   Figure,
-  InputFigure,
   Insight,
   InsightFeedItem,
   RunStatus,
   UnavailableTool,
 } from '../data/types';
-import { date, dateTime, groupDigits } from '../lib/format';
+import { date, dateTime, figureDates, groupDigits } from '../lib/format';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
 import { Icon } from './Icon';
@@ -53,7 +53,7 @@ export function OutcomePill({ outcome, label }: { outcome: CheckOutcome; label?:
 export function CheckPills({ insight }: { insight: Insight }) {
   return (
     <View style={styles.wrap}>
-      {insight.checks.map((c) => (
+      {displayChecks(insight).map((c) => (
         <OutcomePill key={c.check} outcome={c.outcome} label={CHECK_LABEL[c.check] ?? c.check} />
       ))}
     </View>
@@ -61,24 +61,6 @@ export function CheckPills({ insight }: { insight: Insight }) {
 }
 
 /* ---------- Figures ---------- */
-
-/** The dates that apply to an input, kept separate: disclosure vs quote vs on-chain read. */
-export function figureDates(figure: InputFigure): string {
-  switch (figure.sourceKind) {
-    case 'filing':
-      return [`As of ${date(figure.measuredAt)}`, figure.publishedAt ? `filed ${date(figure.publishedAt)}` : null]
-        .filter(Boolean)
-        .join(' · ');
-    case 'coingecko_price':
-      return `SOL quote at ${dateTime(figure.measuredAt)}`;
-    case 'coingecko_treasury':
-      return [`As of ${date(figure.measuredAt)}`, figure.publishedAt ? `fetched ${dateTime(figure.publishedAt)}` : null]
-        .filter(Boolean)
-        .join(' · ');
-    case 'onchain':
-      return `Read on-chain ${dateTime(figure.measuredAt)}`;
-  }
-}
 
 /** A figure as the backend sent it: label, display text, dates, badges and attribution. */
 export function FigureRow({ figure, figures, insight, last }: {
@@ -205,7 +187,8 @@ export function ReportNotice({ load, response }: {
   if (load === 'offline') {
     lines.push("Can't reach the Census API, so this is the bundled sample report.");
   } else if (response.usingFixture) {
-    lines.push('Showing the sample report. The first live run has not completed yet.');
+    lines.push(DEMO ? 'Sample report generated from recorded filings, CoinGecko data and Solana accounts.'
+      : 'Showing the sample report. The first live run has not completed yet.');
   }
   if (response.lastRunStatus === 'running') lines.push('A new run is in progress.');
   if (response.lastRunStatus === 'failed') {
@@ -280,7 +263,8 @@ export function InsightRow({ item, last }: { item: InsightFeedItem; last?: boole
         <T variant="caption" muted style={{ flex: 1 }} numberOfLines={1}>
           {company.ticker} · {insight.measureLabel}
         </T>
-        <OutcomePill outcome={outcome} label={outcome === 'pass' ? `${insight.checks.length} checks passed` : undefined} />
+        <OutcomePill outcome={outcome} label={outcome === 'pass' ? `${insight.checks.length} checks passed`
+          : outcome === 'flag' && insight.freshness?.outcome === 'flag' ? 'Stale data' : undefined} />
       </View>
       <T>{insight.claim}</T>
       {insight.reportedBy ? <T variant="caption" muted>Company-reported: {insight.reportedBy}</T> : null}

@@ -10,7 +10,7 @@ import { BackButton, BadgePill, Card, deltaColor, Eyebrow, SampleNote, SectionHe
 import { useCompanies, useCompanyReport } from '../../data/api';
 import { isVerified, perShareFinding, sign, type PerShareFinding } from '../../data/figures';
 import { useChanges, useMarketCompany, useSummary, type Change, type MarketCompany, type Point } from '../../data/market';
-import type { CompanyListItem, CompanyRef, Figure, InsightReport } from '../../data/types';
+import type { CompanyListItem, CompanyRef } from '../../data/types';
 import { compact, date, dateTime, dayMonth, groupDigits, int, monthYear, signed } from '../../lib/format';
 import { useWatchlist } from '../../state/watchlist';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -63,7 +63,7 @@ export default function CompanyScreen() {
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
       <TopBar company={company} onBack={goBack} />
-      <Hero company={company} listing={listing} market={market} report={report} />
+      <Hero company={company} listing={listing} market={market} />
       <View style={{ padding: space.lg, gap: space.md }}>
         {response ? <ReportNotice load={load.state} response={{ ...response, generatedAt: report?.generatedAt }} /> : null}
         {finding && report ? <KeyFinding finding={finding} companyId={company.id} /> : null}
@@ -132,28 +132,23 @@ function TopBar({ company, onBack }: { company: CompanyRef; onBack: () => void }
   );
 }
 
-/** Served gross treasury value (holdings × CoinGecko quote) from the report, if any. */
-function usdEstimate(report: InsightReport | null): Figure | undefined {
-  return report ? Object.values(report.figures).find((f) => f.measure === 'gross_treasury_usd') : undefined;
-}
-
-function Hero({ company, listing, market, report }: {
-  company: CompanyRef; listing?: CompanyListItem; market?: MarketCompany; report: InsightReport | null;
+function Hero({ company, listing, market }: {
+  company: CompanyRef; listing?: CompanyListItem; market?: MarketCompany;
 }) {
   const { colors } = useTheme();
-  const usd = usdEstimate(report);
+  // A filing-based estimate can use a different balance from the directory.
+  // Keep its value and freshness together in the checked insights below.
   const holdings = listing?.holdings;
   const delta = market?.lastChange.delta;
-  const verified = report ? Object.values(report.figures).some(isVerified) : false;
   const meta = [
-    usd ? `≈ ${usd.display}` : market?.usdValue ? `≈ $${compact(market.usdValue, 1)}` : null,
-    holdings ? `CoinGecko holdings fetched ${dateTime(holdings.fetchedAt)}` : market ? `holdings as of ${date(market.holdingsDate)}` : null,
+    holdings ? `CoinGecko holdings fetched ${dateTime(holdings.fetchedAt)} · measurement date unconfirmed`
+      : market ? `holdings as of ${date(market.holdingsDate)}` : null,
   ].filter(Boolean).join(' · ');
   return (
     <View style={{ paddingHorizontal: space.xl, paddingTop: space.xs, gap: space.xs }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
         <T variant="caption" muted>{company.ticker}{market?.exchange ? ` · ${market.exchange}` : ''}</T>
-        <BadgePill badge={verified ? 'verified' : 'reported'} />
+        {holdings || market ? <BadgePill badge="reported" /> : null}
       </View>
       <T variant="title" accessibilityRole="header">{company.name}</T>
       {holdings || market ? (
@@ -180,10 +175,10 @@ function KeyFinding({ finding, companyId }: { finding: PerShareFinding; companyI
   const { colors } = useTheme();
   const router = useRouter();
   const { sol, shares, perShare, change, solChange, sharesChange } = finding;
-  const startDate = 'measuredAt' in sol.start ? sol.start.measuredAt : '';
-  const endDate = 'measuredAt' in sol.end ? sol.end.measuredAt : '';
+  const startDate = sol.start.measuredAt;
+  const endDate = sol.end.measuredAt;
   const range = startDate && endDate ? `${dayMonth(startDate)} → ${date(endDate)}`.toUpperCase() : '';
-  const solUp = solChange ? sign(solChange.value) > 0 : Number(sol.end.value) > Number(sol.start.value);
+  const solSign = solChange ? sign(solChange.value) : Math.sign(Number(sol.end.value) - Number(sol.start.value));
   const perShareSign = sign(change.value);
   const tone = (v: number) => (v > 0 ? colors.up : v < 0 ? colors.down : colors.text);
   const verified = [sol.start, sol.end, shares.start, shares.end].every(isVerified);
@@ -195,9 +190,10 @@ function KeyFinding({ finding, companyId }: { finding: PerShareFinding; companyI
         {verified ? <BadgePill badge="verified" /> : null}
       </View>
       <T variant="title" size={26} lineHeight={30} accessibilityRole="header">
-        {solUp ? 'More SOL, ' : 'Less SOL, '}
+        {solSign > 0 ? 'More SOL, ' : solSign < 0 ? 'Less SOL, ' : 'Unchanged SOL, '}
         <T variant="title" size={26} lineHeight={30} color={tone(perShareSign)}>
-          {perShareSign < 0 ? (solUp ? 'but less per share.' : 'and less per share.') : 'and more per share.'}
+          {perShareSign < 0 ? (solSign > 0 ? 'but less per share.' : 'and less per share.')
+            : perShareSign > 0 ? 'and more per share.' : 'and no change per share.'}
         </T>
       </T>
       <View style={{ flexDirection: 'row', gap: 6 }}>

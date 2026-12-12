@@ -119,7 +119,8 @@ export function SampleNote({ endpoint, snapshot }: { endpoint: string; snapshot?
   return (
     <View style={[styles.sample, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
       <T variant="caption" muted>
-        Sample data{snapshot ? ` · CoinGecko snapshot ${snapshot}` : ''} · waiting for {endpoint.split('?')[0]}
+          Sample data{snapshot ? ` · CoinGecko snapshot ${snapshot}` : ''}
+          {process.env.EXPO_PUBLIC_DEMO === '1' ? '' : ` · waiting for ${endpoint.split('?')[0]}`}
       </T>
     </View>
   );

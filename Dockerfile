@@ -6,6 +6,7 @@ RUN npm ci
 COPY mobile/ ./
 # The app bundles the DFDV fixture as its offline fallback.
 COPY backend/fixtures/dfdv-report.json /build/backend/fixtures/
+COPY backend/src/report/types.ts backend/src/report/comparison.ts /build/backend/src/report/
 RUN npx expo export --platform web
 
 FROM node:24-slim AS backend

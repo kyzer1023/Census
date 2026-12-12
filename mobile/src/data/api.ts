@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
 import fixtureReport from '../../../backend/fixtures/dfdv-report.json';
+import { displayChecks } from './figures';
 import type {
   CheckOutcome,
   CompaniesResponse,
@@ -26,6 +27,7 @@ import type {
 const configured = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
 export const API_BASE: string | null =
   configured ?? (Platform.OS === 'web' && !__DEV__ ? '' : null);
+export const DEMO = process.env.EXPO_PUBLIC_DEMO === '1';
 
 const fixture = fixtureReport as unknown as InsightReport;
 
@@ -33,7 +35,7 @@ const fixture = fixtureReport as unknown as InsightReport;
 
 function countOutcomes(report: InsightReport | null): Record<CheckOutcome, number> {
   const counts = { pass: 0, flag: 0, fail: 0, unavailable: 0 };
-  for (const insight of report?.insights ?? []) for (const check of insight.checks) counts[check.outcome]++;
+  for (const insight of report?.insights ?? []) for (const check of displayChecks(insight)) counts[check.outcome]++;
   return counts;
 }
 
@@ -70,6 +72,10 @@ const offlineInsights: InsightsResponse = {
     reportId: fixture.reportId,
     generatedAt: fixture.generatedAt,
     usingFixture: true,
+    lastRunStatus: offlineReport.lastRunStatus,
+    lastRunError: null,
+    unavailableTools: fixture.unavailableTools,
+    sources: fixture.sources.filter((source) => insight.sourceIds.includes(source.id)),
     insight,
     figures: fixture.figures,
   })),
@@ -92,6 +98,7 @@ export type Load<T> =
   | { state: 'error'; data?: undefined; error: string };
 
 const cache = new Map<string, Load<unknown>>();
+const pending = new Map<string, Promise<Load<unknown>>>();
 
 async function fetchJson<T>(path: string, sample?: T): Promise<Load<T>> {
   const fallback = (offlineFor(path) as T | undefined) ?? sample;
@@ -113,12 +120,23 @@ async function fetchJson<T>(path: string, sample?: T): Promise<Load<T>> {
 }
 
 /** `sample` is shown, labelled, when the endpoint is unreachable or not served yet. */
-export function useApi<T>(path: string, sample?: T): Load<T> & { reload: () => void } {
+export function useApi<T>(path: string, sample?: T, sampleOnly = false): Load<T> & { reload: () => void } {
   const [load, setLoad] = useState<Load<T>>(() => (cache.get(path) as Load<T>) ?? { state: 'loading' });
 
   const run = useCallback(() => {
+    if (sampleOnly) {
+      const error = 'Sample market data';
+      setLoad(sample ? { state: 'offline', data: sample, error } : { state: 'error', error });
+      return;
+    }
     let active = true;
-    fetchJson<T>(path, sample).then((result) => {
+    // Timeline rows mount together and all need the same directory response.
+    let request = pending.get(path) as Promise<Load<T>> | undefined;
+    if (!request) {
+      request = fetchJson<T>(path, sample).finally(() => pending.delete(path));
+      pending.set(path, request);
+    }
+    request.then((result) => {
       cache.set(path, result);
       if (active) setLoad(result);
     });
@@ -127,7 +145,7 @@ export function useApi<T>(path: string, sample?: T): Load<T> & { reload: () => v
     };
     // `sample` is a module constant, so it never changes between renders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path]);
+  }, [path, sampleOnly]);
 
   useEffect(() => run(), [run]);
 

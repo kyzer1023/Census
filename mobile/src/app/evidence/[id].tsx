@@ -2,12 +2,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ActivityIndicator, Linking, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Attribution, figureDates, OutcomePill, ReportNotice } from '../../components/report';
+import { Attribution, OutcomePill, ReportNotice } from '../../components/report';
 import { deltaColor, T, Tag, Touchable, VerifiedBadge } from '../../components/ui';
 import { useCompanyReport } from '../../data/api';
-import { CHECK_LABEL, citedFigures, isVerified, perShareFinding, sign, type FigureMap, type PerShareFinding } from '../../data/figures';
-import type { CheckResult, Figure, InputFigure, InsightReport } from '../../data/types';
-import { date, dateTime } from '../../lib/format';
+import { CHECK_LABEL, OUTCOME_LABEL, citedFigures, displayChecks, isVerified, perShareFinding, sign, type FigureMap, type PerShareFinding } from '../../data/figures';
+import type { CheckResult, Figure, Freshness, InputFigure, InsightReport } from '../../data/types';
+import { date, dateTime, figureDates } from '../../lib/format';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
 
@@ -18,7 +18,7 @@ export default function EvidenceSheet() {
   const { colors } = useTheme();
   const load = useCompanyReport(String(id));
   const report = load.data?.report ?? null;
-  const insight = report?.insights.find((i) => i.id === insightId) ?? report?.insights[0];
+  const insight = insightId ? report?.insights.find((i) => i.id === insightId) : report?.insights[0];
   const close = () => (router.canGoBack() ? router.back() : router.replace(`/company/${id}`));
 
   if (load.state === 'loading') {
@@ -81,8 +81,8 @@ export default function EvidenceSheet() {
       <ReportNotice load={load.state} response={{ ...load.data!, generatedAt: report.generatedAt }} />
 
       <Section title="CHECKS">
-        {insight.checks.map((check) => (
-          <CheckBlock key={check.check} check={check} figures={report.figures} />
+        {displayChecks(insight).map((check) => (
+          <CheckBlock key={check.check} check={check} figures={report.figures} freshness={insight.freshness} />
         ))}
       </Section>
 
@@ -133,7 +133,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function CheckBlock({ check, figures }: { check: CheckResult; figures: FigureMap }) {
+function CheckBlock({ check, figures, freshness }: { check: CheckResult; figures: FigureMap; freshness?: Freshness }) {
   const { colors } = useTheme();
   const show = (id?: string) => (id && figures[id] ? figures[id].display : '—');
   return (
@@ -148,8 +148,9 @@ function CheckBlock({ check, figures }: { check: CheckResult; figures: FigureMap
         ? check.evidence.comparisons.map((c, i) => (
             <T key={i} variant="caption" muted tabular>
               Filing {show(c.filingFigureId)} ({date(c.filingDate)}) vs CoinGecko {show(c.otherFigureId)}
-              {c.otherDate ? ` (${date(c.otherDate)})` : ''}
+              {c.otherDate ? ` (${date(c.otherDate)})` : c.recordDate ? ` (recorded ${date(c.recordDate)})` : ''}
               {c.differenceFigureId ? ` · difference ${show(c.differenceFigureId)}` : ''}
+              {' · '}{OUTCOME_LABEL[c.outcome]}
             </T>
           ))
         : null}
@@ -157,11 +158,23 @@ function CheckBlock({ check, figures }: { check: CheckResult; figures: FigureMap
         <T variant="caption" muted>Not compared: {check.evidence.unavailableTools.join(', ')} unavailable.</T>
       ) : null}
 
-      {check.check === 'staleness'
+      {check.check === 'staleness' && freshness ? (
+        <>
+          <T variant="caption" muted>Checked {dateTime(freshness.evaluatedAt)}</T>
+          {freshness.inputs.map((input) => (
+            <T key={input.figureId} variant="caption" muted>
+              {figures[input.figureId]?.label ?? input.figureId} · {input.status}
+              {input.observedAt ? ` · measured ${dateTime(input.observedAt)}` : ' · measurement date unconfirmed'}
+              {` · limit ${input.limitMinutes} min`}
+            </T>
+          ))}
+        </>
+      ) : check.check === 'staleness'
         ? check.evidence.inputs.map((input) => (
             <T key={input.figureId} variant="caption" muted>
-              {figures[input.figureId]?.label ?? input.figureId}: measured {dateTime(input.measuredAt)}
-              {input.matches ? '' : ' (outside the limit)'}
+              {figures[input.figureId]?.label ?? input.figureId}
+              {input.measuredAt ? ` · measured ${dateTime(input.measuredAt)}` : ' · measurement date unconfirmed'}
+              {input.supersededBy ? ' (superseded)' : input.matches || !input.measuredAt ? '' : ' (outside the limit)'}
             </T>
           ))
         : null}
@@ -257,7 +270,7 @@ function PerShareMath({ finding }: { finding: PerShareFinding }) {
     <View>
       {rows.map(({ sol, shares, result }) => (
         <View key={result.id} style={[styles.mathRow, { borderBottomColor: colors.border }]}>
-          <T variant="caption" muted style={{ width: 84 }}>{sol.kind === 'input' ? date(sol.measuredAt) : ''}</T>
+          <T variant="caption" muted style={{ width: 84 }}>{sol.measuredAt ? date(sol.measuredAt) : 'Unknown'}</T>
           <View style={{ flex: 1, gap: 2 }}>
             <T tabular>{sol.display} ÷ {shares.display} shares</T>
             <T variant="heading" tabular>= {result.display} SOL / share</T>
