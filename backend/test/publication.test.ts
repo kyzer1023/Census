@@ -10,15 +10,17 @@ import { parseConfig } from "../src/config.ts";
 import type { InsightDraft } from "../src/report/types.ts";
 import { isReport } from "../src/report/validate.ts";
 import { withFreshness } from "../src/report/freshness.ts";
-import { filingMatch } from "../src/tools/evidence.ts";
+import { filingMatch, netChange } from "../src/tools/evidence.ts";
+import { renderClaim } from "../src/report/claims.ts";
 import { createServices } from "../src/tools/services.ts";
 
 const capture = JSON.parse(readFileSync(new URL("capture.json", recordedDir), "utf8"));
 const config = parseConfig({ DFDVSOL_STAKE_POOL_ADDRESS: capture.poolAddress });
 
+type Calculation = { label: string; expression: string; inputs: Record<string, string> };
 async function replay(options: {
   draft?: (insights: InsightDraft[]) => void;
-  calculation?: (args: { label: string; expression: string; inputs: Record<string, string> }) => void;
+  calculation?: (args: Calculation) => void;
 }) {
   const source = benchmarkModel(config.stakePoolAddress);
   const model: AgentModel = {
@@ -27,7 +29,7 @@ async function replay(options: {
       const step = await source.next(conversation);
       if ("toolCalls" in step) for (const call of step.toolCalls) {
         if (call.name === "submit_report") options.draft?.((call.arguments as { insights: InsightDraft[] }).insights);
-        if (call.name === "calculate") options.calculation?.(call.arguments as Parameters<NonNullable<typeof options.calculation>>[0]);
+        if (call.name === "calculate") options.calculation?.(call.arguments as Calculation);
       }
       return step;
     },
@@ -84,6 +86,31 @@ test("an extra historical date cannot turn supported endpoints into a different 
     for (const draft of [gross, net]) draft.period = { kind: "historical", dates: ["2026-01-01", "2026-08-12", "2026-09-30"] };
   } });
   assert.deepEqual(report.insights.map(i => i.measure), ["gross_treasury_usd", "pool_validator_concentration"]);
+});
+
+test("the percentage must describe SPS itself, including when the issuer reports a decline", () => {
+  const dates = "August 12 and September 30, 2026";
+  const read = (sentence: string) => netChange("At a constant SOL price, " + sentence, dates, "22.8", "2026-09-30");
+  assert.equal(read("net SPS decreased by 22.8%.")?.verb, "fell");
+  assert.equal(read("net SPS was stable while revenue rose 22.8%."), undefined);
+  assert.equal(read("net SPS fell 22.8% SPS growth."), undefined);
+});
+
+test("the published share basis and nonstandard figures retain filing context", async () => {
+  const report = await replay({});
+  const profile = dfdvProfile(config);
+  const shares = report.figures.f3;
+  assert.equal(shares.kind, "input");
+  const input = { ...shares, source: { ...shares.source, passage: "Class A common stock, 32,800,000 shares outstanding" } };
+  assert.match(renderClaim(profile, "adjusted_common_shares", [input])!, /Class A common shares/);
+  const second = { ...input, id: "f999", measuredAt: "2026-09-30",
+    source: { ...input.source, passage: "Class B common stock, 32,800,000 shares outstanding" } };
+  assert.equal(renderClaim(profile, "adjusted_common_shares", [input, second]), undefined);
+  const debt = { ...shares, measure: "other" as const, unit: "USD" as const, value: "50000000", display: "$50,000,000",
+    label: "Institutional debt outstanding", source: { ...shares.source, passage: "Institutional debt outstanding $50,000,000" } };
+  assert.match(renderClaim(profile, "other", [debt])!, /institutional debt outstanding of \$50,000,000/);
+  debt.source.passage = "On August 12, 2026, the Company borrowed $50,000,000 under the facility.";
+  assert.match(renderClaim(profile, "other", [debt])!, /borrowed \$50,000,000/);
 });
 
 test("a table balance cannot also be used as its own share denominator", () => {

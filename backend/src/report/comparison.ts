@@ -4,15 +4,17 @@ export function operands(figure: DerivedFigure, byId: ReadonlyMap<string, Figure
   return figure.inputs.flatMap(input => byId.get(input.figureId) ?? []);
 }
 
-export function shareBasis(input: InputFigure) {
+function shareBasis(input: InputFigure) {
   const text = input.source.passage ?? "";
-  if (/\badjusted (?:common )?shares?\b/i.test(text)) return "adjusted";
-  if (/\bfully[ -]diluted\b/i.test(text)) return "fully diluted";
-  if (/\bdiluted\b/i.test(text)) return "diluted";
-  if (/\bbasic (?:common )?shares?\b/i.test(text)) return "basic common";
-  if (/\bclass [A-Z] (?:common )?shares?\b/i.test(text)) return text.match(/\bclass [A-Z] (?:common )?shares?\b/i)![0].replace(/ shares?$/i, "");
-  if (/\bcommon (?:stock|shares?)\b/i.test(text)) return "common";
-  return "issuer";
+  const shareClass = /\bclass ([A-Z])\b/i.exec(text)?.[1]?.toUpperCase();
+  const basis = /\badjusted (?:common )?shares?\b/i.test(text) ? "adjusted"
+    : /\bfully[ -]diluted\b/i.test(text) ? "fully diluted"
+    : /\bdiluted\b/i.test(text) ? "diluted"
+    : /\bbasic\b/i.test(text) ? "basic" : "";
+  const common = /\bcommon (?:stock|shares?)\b/i.test(text);
+  const parts = [basis, shareClass && "Class " + shareClass,
+    common && (!basis || basis === "basic" || shareClass) && "common"];
+  return parts.filter(Boolean).join(" ") || "issuer";
 }
 
 export function endpoint(figure: Figure, byId: ReadonlyMap<string, Figure>) {

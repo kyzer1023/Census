@@ -85,10 +85,10 @@ export function netChange(passage: string, datePassage: string, value: string, e
   const [{ start, end: stop }] = matches;
   const before = passage.slice(0, start);
   const after = passage.slice(stop);
-  const prefix = /\b(grew|rose|increased|fell|decreased|declined|growth|increase|decrease|decline)(?: by| of)?(?: approximately| about)?\s*$/i.exec(before);
-  const suffix = /^\s+(?:(?:net )?(?:SPS|SOL per (?:adjusted )?share) )?(growth|increase|decrease|decline)\b/i.exec(after);
+  const prefix = /\b(?:SPS|SOL per (?:adjusted )?share) (grew|rose|increased|fell|decreased|declined|growth|increase|decrease|decline)(?: by| of)?(?: approximately| about)?\s*$/i.exec(before);
+  const suffix = /^\s+(?:net )?(?:SPS|SOL per (?:adjusted )?share) (growth|increase|decrease|decline)\b/i.exec(after);
   const direction = prefix?.[1] ?? suffix?.[1];
-  if (!direction || !/\b(?:SPS|SOL per (?:adjusted )?share)\b/i.test(passage)) return;
+  if (!direction || (prefix && suffix)) return;
   const falls = /^(?:fell|decreas|declin)/i.test(direction);
   if (value.startsWith("-") && !falls) return;
   return { start: dates[0], verb: value === "0" ? "was unchanged" : falls ? "fell" : "rose" };

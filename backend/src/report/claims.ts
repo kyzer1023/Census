@@ -9,6 +9,21 @@ function movement(change: DerivedFigure) {
   return change.value.startsWith("-") ? "fell " + change.display.slice(1) : "rose " + change.display;
 }
 
+function disclosedAmount(issuer: string, figure: InputFigure) {
+  const passage = figure.source.passage ?? "";
+  const dated = figure.display + " on " + figure.measuredAt + ".";
+  // Use an actual row heading when a nonstandard filing metric has one.
+  const heading = /^([\p{L}][\p{L} /-]{1,78}?)\s+(?=\p{Sc}|\d)/u.exec(passage)?.[1];
+  if (heading && figure.label.toLowerCase().endsWith(heading.toLowerCase())) {
+    return issuer + " reported " + heading.toLowerCase() + " of " + dated;
+  }
+  const action = /\b(?:the company|the issuer|we) (borrowed|repaid)\s+(\$[\d,]+(?:\.\d+)?)(?=\s|[.;]|$)/i.exec(passage);
+  if (action && action[2] === figure.display && figure.unit === "USD") {
+    return issuer + " " + action[1].toLowerCase() + " " + dated;
+  }
+  return issuer + "'s filing reports " + dated;
+}
+
 function poolClaim(name: string, inputs: InputFigure[]) {
   const pool = inputs.filter(input => input.sourceKind === "onchain");
   if (!pool.length || pool.some(item => item.callId !== pool[0].callId)) return;
@@ -60,13 +75,14 @@ export function renderClaim(profile: CompanyProfile, measure: MeasureId, figures
       return "CoinGecko reported " + first.display + " SOL per share" + unknown;
     case "other":
       if (selected.length !== 1) return;
-      return first.kind === "input" ? issuer + "'s filing reports " + first.display + " on " + first.measuredAt + "."
+      return first.kind === "input" ? disclosedAmount(issuer, first)
         : "The calculation using the cited inputs gives " + first.display + ".";
   }
 
   const changes = figures.filter((item): item is DerivedFigure => item.kind === "derived" && item.measure === "relative_difference");
   const pairs = changes.map(item => ({ item, pair: growthEndpoints(item, byId) }));
   const primary = measure === "relative_difference" ? pairs[0]?.pair?.earlier.figure.measure : measure;
+  if (!primary) return;
   const points = figures.filter(item => item.measure === primary).map(item => endpoint(item, byId))
     .filter(point => point !== undefined).sort((a, b) => a.date.localeCompare(b.date));
   if (!points.length || points.length > 2) return;
@@ -77,9 +93,14 @@ export function renderClaim(profile: CompanyProfile, measure: MeasureId, figures
     : primary === "sol_usd_price" ? (start.source === "filing" ? issuer + "'s reported SOL price" : "The CoinGecko SOL quote")
     : (provider ? "CoinGecko's reported " : "") + issuer + " SOL holdings";
   const plural = primary === "adjusted_common_shares" || primary === "sol_holdings";
+  const amount = (point: typeof start) => {
+    const approximate = primary === "adjusted_common_shares" && point.figure.kind === "input" &&
+      /\b(approximately|about)\b/i.test(point.figure.source.passage ?? "");
+    return (approximate ? "about " : "") + point.figure.display;
+  };
   if (!end) {
     if (changes.length) return;
-    return subject + (plural ? " were " : " was ") + start.figure.display + " on " + start.date + ".";
+    return subject + (plural ? " were " : " was ") + amount(start) + " on " + start.date + ".";
   }
   if (start.date === end.date || start.basis !== end.basis || start.source !== end.source) return;
   const growth = new Map<MeasureId, DerivedFigure>();
@@ -99,6 +120,6 @@ export function renderClaim(profile: CompanyProfile, measure: MeasureId, figures
     if (holdings) details.push("SOL holdings " + movement(holdings));
     if (shares) details.push(start.basis + " shares " + movement(shares));
   }
-  return subject + " " + (main ? movement(main) : "went") + " from " + start.figure.display + " on " + start.date +
-    " to " + end.figure.display + " on " + end.date + (details.length ? ", while " + details.join(" and ") : "") + ".";
+  return subject + " " + (main ? movement(main) : "went") + " from " + amount(start) + " on " + start.date +
+    " to " + amount(end) + " on " + end.date + (details.length ? ", while " + details.join(" and ") : "") + ".";
 }
