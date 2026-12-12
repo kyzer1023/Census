@@ -43,7 +43,9 @@ async function record() {
   ]);
   for (const [file, status] of [...statuses].sort()) console.log(file, status);
   if ([treasury, history, price, pool, earnings, letter, update, documents, entities, companies]
-    .some(result => result.status !== "ok")) throw new Error("A live fixture input could not be read.");
+    .some(result => result.status !== "ok") || (pool.status === "ok" && pool.data.currentEpoch === null)) {
+    throw new Error("A live fixture input could not be read.");
+  }
   if (treasury.status === "ok") console.log("DFDV SOL and SOL per share", treasury.data.holdings, treasury.data.solPerShare);
   if (history.status === "ok") console.log("DFDV SOL transaction records", history.data.length, history.data[0]);
   if (price.status === "ok") console.log("SOL/USD and quote time", price.data.usd, price.data.quotedAt);

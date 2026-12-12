@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dfdvFilings } from "../src/companies/profiles.ts";
 import { isRecord } from "../src/tools/live.ts";
 
@@ -20,6 +20,7 @@ export function recordingFile(url: string, body: RequestInit["body"], rpcUrl: st
     const rpc: unknown = JSON.parse(body);
     if (isRecord(rpc) && rpc.method === "getAccountInfo") return "pool.json";
     if (isRecord(rpc) && rpc.method === "getMultipleAccounts") return "pool-accounts.json";
+    if (isRecord(rpc) && rpc.method === "getEpochInfo") return "pool-epoch.json";
   }
   const parsed = new URL(url);
   const isGecko = ["api.coingecko.com", "pro-api.coingecko.com"].includes(parsed.hostname);
@@ -35,6 +36,7 @@ export function replayRecordings(rpcUrl: string): typeof fetch {
   return async (input, init) => {
     const filename = recordingFile(String(input), init?.body, rpcUrl);
     if (!filename) return new Response(null, { status: 404 });
-    return new Response(readFileSync(new URL(filename, recordedDir)));
+    const file = new URL(filename, recordedDir);
+    return existsSync(file) ? new Response(readFileSync(file)) : new Response(null, { status: 404 });
   };
 }

@@ -1,14 +1,44 @@
 import type { Config } from "../config.ts";
+import type { IsoDate } from "../report/types.ts";
+import { reviewedDisclosures, type TreasuryDisclosure } from "../verify/treasury-disclosures.ts";
 import { cachedReader } from "./cache.ts";
 import { fetchJson, isRecord, readLive, SourceError } from "../tools/live.ts";
 import type { LiveDependencies } from "../tools/live.ts";
 
-export const coinGeckoAttribution = { text: "Data powered by CoinGecko", url: "https://www.coingecko.com/en/api" };
+export const coinGeckoAttribution = { text: "Data provided by CoinGecko", url: "https://www.coingecko.com/en/api" };
 export const entityIdPattern = /^[a-z0-9][a-z0-9_-]{0,100}$/;
 export const treasuryUrl = "https://www.coingecko.com/en/treasuries/companies";
 export const solPriceUrl = "https://www.coingecko.com/en/coins/solana";
 const entityPageSize = 250;
 const maxEntityPages = 10;
+const latestIsoTime = Date.parse("9999-12-31T23:59:59.999Z");
+
+export interface HistoryRow { date: IsoDate; holdings: number; sourceUrl: string | null; disclosure?: TreasuryDisclosure }
+
+function disclosureUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !/^https:\/\/[^/]/i.test(value) || /[\s\\]/.test(value)) return null;
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && !url.username && !url.password ? value : null;
+}
+
+export function balanceOnOrBefore(history: HistoryRow[], asOf?: IsoDate) {
+  // The issuer may publish after the requested snapshot. Prefer an explicitly
+  // dated observation over an unconfirmed publication label.
+  const effective = (row: HistoryRow) => row.disclosure?.measuredAt ?? row.date;
+  const first = asOf ? history.filter(row => effective(row) <= asOf).sort((a, b) =>
+    effective(b).localeCompare(effective(a)) || Number(!!b.disclosure) - Number(!!a.disclosure))[0] : history[0];
+  if (!first) return { recordDate: null, reason: "no_record" } as const;
+  const sameDay = history.filter(row => row.date === first.date);
+  const date = first.disclosure?.measuredAt;
+  if (sameDay.some(row => row.holdings !== first.holdings || (row.disclosure && row.disclosure.measuredAt !== date)) ||
+    (date && history.some(row => row.disclosure?.measuredAt === date && row.holdings !== first.holdings))) {
+    return { recordDate: first.date, reason: "conflicting_records" } as const;
+  }
+  const row = sameDay.find(row => row.disclosure) ?? sameDay.find(row => row.sourceUrl) ?? first;
+  return { recordDate: row.date, holdings: row.holdings, disclosureUrl: row.sourceUrl ?? undefined,
+    measuredAt: row.disclosure?.measuredAt ?? null, publishedAt: row.disclosure?.publishedAt ?? null,
+    evidenceUrl: row.disclosure?.evidenceUrl };
+}
 
 function number(value: unknown, minimum = 0): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
@@ -19,11 +49,12 @@ function number(value: unknown, minimum = 0): number {
 
 function timestamp(value: unknown, unit: number): string {
   const time = number(value, 1) * unit;
-  if (!Number.isSafeInteger(time) || time > 8_640_000_000_000_000) throw new SourceError("invalid_response");
+  if (!Number.isSafeInteger(time) || time > latestIsoTime) throw new SourceError("invalid_response");
   return new Date(time).toISOString();
 }
 
-export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGeckoApiTier">, deps: LiveDependencies) {
+export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGeckoApiTier">, deps: LiveDependencies,
+  disclosures: readonly TreasuryDisclosure[] = reviewedDisclosures) {
   const { coinGeckoApiKey: key, coinGeckoApiTier: tier } = config;
   const prefix = tier === "pro" && key ? "pro-" : "";
   const headers = key ? { [prefix ? "x-cg-pro-api-key" : "x-cg-demo-api-key"]: key } : undefined;
@@ -52,11 +83,15 @@ export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGe
     if (!entityIdPattern.test(id)) throw new SourceError("invalid_response");
     const payload = await request("/public_treasury/" + id + "/transaction_history", signal);
     if (!isRecord(payload) || !Array.isArray(payload.transactions)) throw new SourceError("invalid_response");
-    return payload.transactions.flatMap((row: unknown) =>
-      isRecord(row) && row.coin_id === "solana"
-        ? [{ date: timestamp(row.date, 1).slice(0, 10), holdings: number(row.holding_balance) }]
-        : [],
-    ).sort((a, b) => b.date.localeCompare(a.date));
+    return payload.transactions.flatMap((row: unknown): HistoryRow[] => {
+      if (!isRecord(row) || row.coin_id !== "solana") return [];
+      const date = timestamp(row.date, 1).slice(0, 10);
+      const holdings = number(row.holding_balance);
+      const sourceUrl = disclosureUrl(row.source_url);
+      const disclosure = disclosures.find(item => item.entityId === id && item.recordDate === date &&
+        item.holdings === holdings && item.disclosureUrl === sourceUrl);
+      return [{ date, holdings, sourceUrl, ...(disclosure && { disclosure }) }];
+    }).sort((a, b) => b.date.localeCompare(a.date));
   }, deps), deps.now, 300_000);
 
   const entities = cachedReader((_key: void) => readLive(async (signal) => {

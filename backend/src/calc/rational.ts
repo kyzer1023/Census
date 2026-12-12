@@ -34,6 +34,14 @@ function fixed(value: Rational, places: number): string {
   return (numerator < 0n && rounded !== 0n ? "-" : "") + magnitude;
 }
 
+function exponentOf(value: Rational): number {
+  const n = value.numerator < 0n ? -value.numerator : value.numerator;
+  const d = value.denominator;
+  const exponent = n.toString().length - d.toString().length;
+  const belowPower = exponent >= 0 ? n < d * 10n ** BigInt(exponent) : n * 10n ** BigInt(-exponent) < d;
+  return belowPower ? exponent - 1 : exponent;
+}
+
 export function serialize(value: Rational): { value: string; exact: boolean } {
   let remaining = value.denominator;
   let twos = 0;
@@ -42,18 +50,30 @@ export function serialize(value: Rational): { value: string; exact: boolean } {
   while (remaining % 5n === 0n) { remaining /= 5n; fives++; }
   if (remaining === 1n) return { value: fixed(value, Math.max(twos, fives)), exact: true };
 
-  const n = value.numerator < 0n ? -value.numerator : value.numerator;
-  const d = value.denominator;
-  let exponent = n.toString().length - d.toString().length;
-  if (exponent >= 0 ? n < d * 10n ** BigInt(exponent) : n * 10n ** BigInt(-exponent) < d) exponent--;
-  return { value: fixed(value, 29 - exponent), exact: false };
+  return { value: fixed(value, 29 - exponentOf(value)), exact: false };
 }
 
-export function display(value: Rational, unit: string): string {
-  if (unit === "fraction") return fixed(rational(value.numerator * 100n, value.denominator), 2) + "%";
-  if (unit === "percent") return fixed(value, 2) + "%";
-  if (unit === "SOL_per_share") return fixed(value, 4);
-  const number = fixed(value, unit === "count" || unit === "shares" ? 0 : 2);
+function rounded(value: Rational, minimumPlaces: number, ratio = false): string {
+  if (value.numerator === 0n) return fixed(value, minimumPlaces);
+  const exponent = exponentOf(value);
+  const places = Math.max(minimumPlaces, 2 - exponent);
+  const result = fixed(value, places);
+  if (!ratio || exponent >= -1) return result;
+  const [whole, fraction = ""] = result.split(".");
+  return whole + "." + fraction.padEnd(2 - exponent, "0");
+}
+
+export function display(value: Rational, unit: string, minimumPercentPlaces = 2): string {
+  if (unit === "fraction") {
+    return rounded(rational(value.numerator * 100n, value.denominator), minimumPercentPlaces, true) + "%";
+  }
+  if (unit === "percent") return rounded(value, minimumPercentPlaces, true) + "%";
+  if (unit === "index") {
+    const [whole, fraction = ""] = rounded(value, 2, true).split(".");
+    return whole + "." + fraction.padEnd(2, "0");
+  }
+  if (unit === "SOL_per_share") return rounded(value, 4, true);
+  const number = rounded(value, unit === "count" || unit === "shares" ? 0 : 2);
   const [whole, fraction] = number.split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (fraction ? "." + fraction : "");
   return unit === "USD" || unit === "USD_per_SOL" ? "$" + grouped : grouped + (unit === "SOL" ? " SOL" : "");

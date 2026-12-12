@@ -7,7 +7,7 @@ import type {
 } from "../report/types.ts";
 import { isReport, isInstant, isRunError, isUnavailable } from "../report/validate.ts";
 import { isRecord } from "../tools/live.ts";
-import { verifyManually } from "../verify/manual-verifications.ts";
+import { reportBadges } from "../verify/manual-verifications.ts";
 
 type FinishedRun = {
   startedAt: string;
@@ -37,7 +37,14 @@ export async function createStore(fixture: InsightReport | null, root?: string) 
           (saved.latest.status === "completed" && (saved.report === null || saved.report.run.trigger === "fixture" ||
             saved.report.run.finishedAt !== saved.latest.finishedAt))) continue;
         if (saved.report) {
-          for (const figure of Object.values(saved.report.figures)) figure.verification = verifyManually(id, figure);
+          const badge = reportBadges(id);
+          const proven = new Set(saved.report.insights.flatMap(insight => insight.checks.flatMap(check =>
+            check.check === "source_recomputation" && check.outcome === "pass" && !check.evidence.mismatches.length
+              ? check.figureIds : [])));
+          for (const figure of Object.values(saved.report.figures)) {
+            if (figure.verification.status !== "verified") continue;
+            figure.verification = proven.has(figure.id) ? badge(figure, figure.verification) : { status: "unverified" };
+          }
         }
         states.set(id, { latest: saved.latest, report: saved.report });
       } catch {

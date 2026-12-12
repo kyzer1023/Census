@@ -68,7 +68,7 @@ test("stateless Responses requests echo reasoning and calls with matching result
     Response.json({ solana: { usd: 60, last_updated_at: now / 1000 } }) });
   const result = await runAgent({ config, model: fakeModel, profile: dfdvProfile(config), services, trigger: "on_demand" });
   assert.equal(result.status, "completed");
-  assert.equal(result.report.insights[0].claim, "The SOL quote was $60.");
+  assert.equal(result.report.insights[0].claim, "The CoinGecko SOL quote was $60 on 2026-12-10T10:00:00.000Z.");
   assert.equal(result.report.droppedInsights[0].reason, "invalid");
   assert.equal(result.report.toolCalls[1].status, "invalid");
   assert.doesNotMatch(JSON.stringify(result), /private-provider-key|private-header-value|opaque-content/);
@@ -102,7 +102,7 @@ test("reports suppress configured credentials but allow short header and RPC que
     Response.json({ solana: { usd: 60, last_updated_at: now / 1000 } }) });
   const result = await runAgent({ config, model, profile: dfdvProfile(config), services, trigger: "on_demand" });
   assert.equal(result.status, "completed");
-  assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The demo returned a trial quote of $60."]);
+  assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The CoinGecko SOL quote was $60 on 2026-12-10T10:00:00.000Z."]);
   assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
     sensitive.map(() => ["", "invalid"]));
   const published = JSON.stringify(result);

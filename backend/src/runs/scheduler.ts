@@ -15,7 +15,11 @@ export function startScheduler(
 
   async function cycle() {
     try {
-      const companies = await directory.list();
+      const companies = (await directory.list()).map(({ profile }) => ({
+        profile, lastRunAt: runner.lastRunAt(profile.company) ?? "",
+      })).sort((a, b) =>
+        Number(b.profile.company.id === "dfdv") - Number(a.profile.company.id === "dfdv") ||
+        a.lastRunAt.localeCompare(b.lastRunAt));
       for (const { profile } of companies.slice(0, config.agentMaxCompanies)) {
         if (controller.signal.aborted) return;
         const run = runner.start(profile, "schedule", controller.signal);

@@ -4,6 +4,7 @@ import type { CompanyDirectory } from "../companies/directory.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type { Config } from "../config.ts";
 import type { CompanyReportResponse, RunError, Trigger } from "../report/types.ts";
+import { reachable } from "../report/figures.ts";
 import type { Services } from "../tools/services.ts";
 import type { ReportStore } from "./store.ts";
 
@@ -26,7 +27,13 @@ export function createRunner(options: {
     const finished = (async () => {
       try {
         const result = await runAgent({ profile, model: runModel, services, config, trigger, signal });
-        if (result.status === "completed") {
+        if (result.status === "completed" && !result.report.insights.some(insight =>
+          insight.measure !== "sol_usd_price" && reachable(insight.figureIds, id => result.report.figures[id])
+            .some(figure => figure.kind === "input" && figure.sourceKind !== "coingecko_price"))) {
+          await store.finish(company.id, { startedAt, finishedAt: result.report.run.finishedAt,
+            status: "failed", error: { code: "no_insights", message: "No company-specific finding passed publication checks." },
+            unavailableTools: result.report.unavailableTools }, null);
+        } else if (result.status === "completed") {
           await store.finish(company.id, {
             startedAt, finishedAt: result.report.run.finishedAt,
             status: "completed", error: null, unavailableTools: result.report.unavailableTools,
@@ -53,6 +60,7 @@ export function createRunner(options: {
     return profile ? start(profile, trigger, signal) : { status: "not_found" };
   }
 
-  return { start, run, configured: model !== undefined };
+  const lastRunAt = (company: CompanyReportResponse["company"]) => store.response(company).lastRunAt;
+  return { start, run, lastRunAt, configured: model !== undefined };
 }
 export type Runner = ReturnType<typeof createRunner>;
