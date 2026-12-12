@@ -38,7 +38,9 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.match(dollars.claim, /CoinGecko/);
   assert.match(pool.claim, /100%/);
   assert.equal(pool.checks.find(check => check.check === "pool_identity")?.outcome, "pass");
-  assert.ok(Object.values(report.figures).every(figure => figure.verification.status === "unverified"));
+  const verified = Object.values(report.figures).filter(figure => figure.verification.status === "verified");
+  assert.deepEqual(verified.map(figure => figure.id).sort(), [...gross.figureIds.slice(0, 4), reportNet.id].sort());
+  assert.ok(verified.every(figure => figure.kind === "input" && figure.sourceKind === "filing"));
   const withoutProvenance = structuredClone(stored);
   delete withoutProvenance.figures[gross.figureIds[0]];
   assert.equal(isReport(withoutProvenance), false);

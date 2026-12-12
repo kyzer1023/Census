@@ -102,41 +102,34 @@ The [evidence file](dfdv-evidence.json) records precision independently of origi
 
 A company can hold more SOL while each adjusted share corresponds to less of the gross treasury. Debt repayment reduces a deduction in the net model, and preferred financing adds a senior claim. Those effects can make gross and net measures move differently. The findings describe exposure through the company's holdings and capital structure. They leave token ownership, shareholder returns, liquidation proceeds and intrinsic value outside the analysis.
 
-## Backend handoff and reproduction
+## Verification and reproduction
 
-Reviewed against repository `main` at `5a5fc50`. The backend publishes **Report Schema Version 2**. [Backend report reference](https://github.com/kyzer1023/Census/blob/5a5fc50/backend/README.md) · [MVP plan][mvp]
+The research data and source references are available in [dfdv-evidence.json](dfdv-evidence.json). Five filing figures were manually verified on 12 December 2026 and added to the backend verification registry.
 
-| Area | Schema v2 integration |
-| --- | --- |
-| Historical inputs | Extract through `sec_fetch_document` and `sec_extract_figure`. Use `kind: "input"`, `sourceKind: "filing"`, canonical decimal-string `value`, measure and unit. Set `measuredAt` to the financial date and `publishedAt` to the selected document's EDGAR date. Supply `source.sourceId`, URL and a passage supporting the exact value and its date. Use `datePassage` for nearby date evidence in the same filing. August holdings can cite the August Q2 release or the November Q3 letter's dated table. |
-| Derivations | Call generic `calculate` with named bindings to run-local figure IDs. Use `sol / shares` for `gross_sol_per_adjusted_share` in `SOL_per_share`. For each growth use `(end - start) / start` in `fraction`. A `DerivedFigure` carries its formula and operand figure IDs. Keep `value` at tool precision and round through `display`. The report's `exact` describes numeric serialization. Disclosure precision is separate. |
-| Evidence trail | Each figure links to a successful `toolCalls` entry by `callId`. Follow derived inputs to each source passage or API record. Use the historical insight period dates `2026-08-12` and `2026-09-30`. API `publishedAt` can be retrieval time, so retain the provider's `source.recordDate` and underlying disclosure date where established. For current quotes and pool reads show quote or read times separately from holdings dates and report generation. |
-| Net SPS | Store `"22.8"` with unit `percent`, measure `net_sol_per_share_constant_price`, `measuredAt: "2026-09-30"` and `reportedBy: "DFDV"`. Display in a separate issuer-reported insight and cite the fixed **$117.99** comparison. The production value is **22.8**, while **0.228** is its equivalent only in a fraction field. The underlying endpoints and independent growth remain null in the research JSON. |
-| Manual status | `dfdv-evidence.json` → `manualVerificationHandoff.records` contains the five ready-to-review rows for `companyId: "dfdv"`, with passages linked by ID. Copy the registry fields `companyId`, `measure`, `measuredAt`, `value`, `verifiedAt`, and `note` after owner review. Keep provenance in the linked evidence and on the filing figure. The current matcher uses that exact tuple of company, measure, date and value for filing inputs only. A manual badge on net SPS covers attribution and methodology, with no claim of reproduction. Derived figures keep their agent check outcomes and no manual badge. |
+The reported 22.8% net SPS growth was checked against DFDV's disclosure and constant-price methodology, but could not be independently reproduced. Calculated figures and external API data are subject to automated checks rather than manual verification.
 
-The independent [research data](dfdv-evidence.json) keeps numeric values and its own identifiers and verification classifications. Its decimal-string handoff fields are an explicit adapter for the production registry. Keep result objects, runtime tool-call IDs and report/API versions in the backend. Run the [offline validator](dfdv-calculations.py) from the repository root.
+### Reproduce the calculations
 
-```text
+Run the following commands from the repository root:
+
+```
 python -m json.tool docs/research/dfdv-evidence.json
 python docs/research/dfdv-calculations.py
 ```
 
-The independently checked results use absolute tolerances of **0 shares**, **1e-6 SOL or SOL equivalents**, **1e-12 SOL equivalents per share**, **1e-8 percent or percentage points**, and **$0.005** for USD. Normal MVP display is **0.0705**, **0.0633**, and **-10.24%**. The other expected rates are **+10.28% holdings** and **+22.87% adjusted shares**. Use tool figure placeholders for numerical claims.
+Expected results:
 
-### Schema v2 fixture and run acceptance
+| Metric                        | Expected result |
+| ----------------------------- | --------------- |
+| Treasury growth               | +10.28%         |
+| Adjusted common share growth  | +22.87%         |
+| August gross SPS              | 0.0705          |
+| September gross SPS           | 0.0633          |
+| Gross SPS growth              | -10.24%         |
 
-The committed `backend/fixtures/dfdv-report.json` uses Schema v2, `run.trigger: "fixture"` and `run.model.model: "scripted"`. The recorded responses were captured on **10 December 2026 at 19:34:04.473 UTC**. The fixture and the replay exercise tool provenance and report checks. A completed autonomous model run requires its own trace.
+Calculation tolerances are defined in the evidence JSON.
 
-| Benchmark | Fixture evidence |
-| --- | --- |
-| Treasury +10.28% and adjusted shares +22.87% | Reproduced independently from the four filing inputs `f1–f4`. The fixture cites these inputs, but emits neither growth rate as a derived figure. Compute both with generic `calculate` in the next acceptance run. |
-| August 0.0705, September 0.0633, change -10.24% | `f13`, `f14`, and `f16`, calculated from filing inputs with the declared two-date historical period. |
-| DFDV-reported +22.8% net SPS | Filing input `f5` is explicitly attributed to DFDV. Its source check passes for the reported claim. No historical net endpoints are claimed. |
-| Live-style USD estimate and pool evidence | Both are recorded. The quote and pool time are capture-era values. Two cross-source passes use mismatched dates, and the pool check's `epoch` is the pool's last-update epoch. See [recorded source validation](live-source-validation.md) and [verification criteria](verification-criteria.md). |
-
-The fixture's retained figures link to successful tool calls and source or operand evidence. Its manual registry is empty, so all figures are unverified in the manual-badge field even where arithmetic checks pass. No completed non-fixture model report or confirmed deployed demo was available for inspection. Next, Kyzer can run DFDV with configured tools and confirm the API envelope has `usingFixture: false`, a completed run and trace, all required benchmark figures, correctly qualified optional checks, and filing-only badges. Chin Qian can then verify the phone's **See evidence** view, recorded or stale labels, and CoinGecko attribution. Verify a small set of other companies only after these reports are available.
-
-The Python validator passed **70 arithmetic checks** and skipped five unavailable net-model results. The serialized fixture replay matched the committed V2 report, and all five manual keys matched filing figures. The focused backend suite passed **49 tests** using Node 22 type stripping on an unmodified export of main. The broader run passed **55 of 56**. The Windows sandbox denied creation of a symlink in the static-site test. Main declares Node 24 or later for supported builds.
+The backend fixture uses recorded data, not a live autonomous agent run. Further validation criteria and known limitations are documented in [verification criteria](verification-criteria.md) and [live-source validation](live-source-validation.md).
 
 [q3-release]: https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm
 [q3-letter]: https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm
