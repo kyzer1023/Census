@@ -294,9 +294,21 @@ export async function runAgent(options: {
             continue;
           }
           if (firstSubmission) {
-            const carried = firstSubmission.content.droppedInsights.filter(drop => !canRevise(drop) &&
+            const carried = firstSubmission.content.droppedInsights.filter(drop => (!canRevise(drop) || drop.checks) &&
               !assembled.content.droppedInsights.some(current => current.claim === drop.claim && current.reason === drop.reason));
             assembled.content.droppedInsights.unshift(...carried);
+            // A revision may omit a failed claim. Retain its evidence with the
+            // rejection, including any source or formula that only it referenced.
+            const ids = carried.flatMap(drop => drop.checks?.flatMap(checkFigureIds) ?? []);
+            const evidence = reachable(ids, id => firstSubmission!.content.figures[id]);
+            const sources = new Set(assembled.content.sources.map(source => source.id));
+            for (const figure of evidence) {
+              assembled.content.figures[figure.id] ??= { ...figure, verification: { status: "unverified" } };
+              if (figure.kind === "input" && !sources.has(figure.source.sourceId)) {
+                assembled.content.sources.push(session.sources.get(figure.source.sourceId)!);
+                sources.add(figure.source.sourceId);
+              }
+            }
           }
           return finish(assembled);
         }

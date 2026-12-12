@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { benchmarkModel } from "../scripts/fixture.ts";
 import { recordedDir, replayRecordings } from "../scripts/recordings.ts";
-import type { AgentModel } from "../src/agent/model.ts";
+import { ScriptedModel, type AgentModel } from "../src/agent/model.ts";
 import { runAgent } from "../src/agent/runtime.ts";
-import { dfdvProfile } from "../src/companies/profiles.ts";
+import { dfdvFilings, dfdvProfile } from "../src/companies/profiles.ts";
 import { parseConfig } from "../src/config.ts";
 import type { InsightDraft } from "../src/report/types.ts";
 import { isReport } from "../src/report/validate.ts";
@@ -119,4 +119,47 @@ test("corporate treasury wording cannot change the scope of the stake pool", asy
   } });
   assert.match(report.insights[3].claim, /Across the dfdvSOL pool/);
   assert.doesNotMatch(report.insights[3].claim, /corporate treasury/);
+});
+
+test("an empty revision preserves the failed check, figure and source of an omitted filing claim", async () => {
+  const model = new ScriptedModel((turn, prior) => {
+    if (turn === 0) return [
+      { name: "coingecko_sol_price", arguments: {} },
+      { name: "sec_fetch_document", arguments: { url: dfdvFilings.update } },
+    ];
+    if (turn === 2) return [{ name: "sec_extract_figure", arguments: {
+      documentId: (prior[1] as { data: { documentId: string } }).data.documentId, label: "SOL balance",
+      unit: "SOL", measure: "sol_holdings", value: "999", asOf: "2026-12-04",
+      passage: "SOL and SOL equivalents 2,628,799 2,633,717 NM",
+      datePassage: "November 27, 2026 December 4, 2026 % Change",
+    } }];
+    return [{ name: "submit_report", arguments: { insights: turn === 3 ? [
+      { claim: "SOL was quoted at {f1}.", figureIds: ["f1"], measure: "sol_usd_price", period: { kind: "current" } },
+      { claim: "The company held {f2}.", figureIds: ["f2"], measure: "sol_holdings", period: { kind: "current" } },
+    ] : [] } }];
+  });
+  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "fixture",
+    services: createServices(config, { now: () => Date.parse(capture.capturedAt), fetch: replayRecordings(config.solanaRpcUrl) }) });
+  assert.equal(result.status, "completed");
+  assert.ok(isReport(result.report));
+  assert.equal(result.report.insights.length, 1);
+  const [drop] = result.report.droppedInsights;
+  assert.equal(drop.reason, "check_failed");
+  assert.equal(drop.checks?.find(check => check.check === "source_recomputation")?.outcome, "fail");
+  assert.equal(result.report.figures.f2.verification.status, "unverified");
+  assert.ok(result.report.sources.some(source => source.url === dfdvFilings.update));
+});
+
+test("a future quote remains ineligible when resubmitted as a historical observation", async () => {
+  const quote = Date.parse("2026-12-11T10:00:00Z");
+  const model = new ScriptedModel(turn => turn === 0 ? [{ name: "coingecko_sol_price", arguments: {} }] :
+    [{ name: "submit_report", arguments: { insights: [{
+      claim: "SOL was quoted at {f1}.", figureIds: ["f1"], measure: "sol_usd_price",
+      period: { kind: "historical", dates: ["2026-12-11"] },
+    }] } }]);
+  const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
+    services: createServices(config, { now: () => Date.parse(capture.capturedAt),
+      fetch: async () => Response.json({ solana: { usd: 60, last_updated_at: quote / 1000 } }) }) });
+  assert.equal(result.status, "failed");
+  assert.equal(result.error.code, "no_insights");
 });

@@ -14,6 +14,8 @@ import { createRunner } from "../src/runs/runner.ts";
 import { startScheduler } from "../src/runs/scheduler.ts";
 import { createStore } from "../src/runs/store.ts";
 import { createServices } from "../src/tools/services.ts";
+import { benchmarkModel } from "../scripts/fixture.ts";
+import { replayRecordings } from "../scripts/recordings.ts";
 
 const now = Date.parse("2026-12-10T19:34:05.000Z");
 const config = parseConfig({});
@@ -22,12 +24,14 @@ const read = async () => {
   assert.ok(isReport(saved));
   return saved;
 };
-const successful = new ScriptedModel(i => i === 0 ?
+const quoteOnly = new ScriptedModel(i => i === 0 ?
   [{ name: "coingecko_sol_price", arguments: {} }] :
   [{ name: "submit_report", arguments: { insights: [
     { claim: "The SOL quote is {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
   ] } }]);
 const quote = () => Response.json({ solana: { usd: 60, last_updated_at: now / 1000 } });
+const successful = benchmarkModel(config.stakePoolAddress);
+const replay = replayRecordings(config.solanaRpcUrl);
 
 test("last completed report survives a failed run and survives a process restart", async t => {
   const root = await mkdtemp(join(tmpdir(), "census-store-"));
@@ -35,11 +39,12 @@ test("last completed report survives a failed run and survives a process restart
   const fixture = await read();
   let clock = now;
   let offline = true;
-  const services = createServices(config, { now: () => clock, fetch: async () =>
-    offline ? new Response(null, { status: 503 }) : quote() });
+  const services = createServices(config, { now: () => clock, fetch: async (url, init) =>
+    offline ? new Response(null, { status: 503 }) : replay(url, init) });
   const directory = createDirectory(config, services);
   const store = await createStore(fixture, root);
-  const model = successful;
+  const model: AgentModel = { identity: successful.identity, next: conversation =>
+    offline ? quoteOnly.next(conversation) : successful.next(conversation) };
   const runner = createRunner({ model, config, directory, services, store });
   assert.equal(store.response(dfdvCompany).lastRunStatus, "never_run");
   const first = await runner.run("dfdv", "on_demand");
@@ -63,7 +68,14 @@ test("last completed report survives a failed run and survives a process restart
   assert.equal(completed.lastRunError, null);
   assert.equal(completed.usingFixture, false);
   assert.equal(completed.report?.run.trigger, "schedule");
-  assert.equal(completed.report?.insights.length, 1);
+  assert.equal(completed.report?.insights.length, 4);
+
+  const partial = await createRunner({ model: quoteOnly, config, directory, services, store }).run("dfdv", "on_demand");
+  assert.equal(partial.status, "accepted");
+  const retained = await partial.finished;
+  assert.equal(retained.lastRunStatus, "failed");
+  assert.match(retained.lastRunError!.message, /company-specific/);
+  assert.equal(retained.report?.reportId, completed.report?.reportId);
 
   clock += 61_000;
   offline = true;
@@ -152,7 +164,7 @@ test("scheduler starts DFDV first, runs sequentially, and aborts the active comp
     if (url.includes("/companies/public_treasury/solana")) return Response.json({
       companies: [{ symbol: "ABC.US", name: "Sample Company", total_holdings: 4000000 }],
     });
-    return quote();
+    return replay(input);
   } });
   const directory = createDirectory(config, services);
   const store = await createStore(await read());
@@ -230,7 +242,7 @@ test("scheduled batches prioritize never-run companies, then rotate by the oldes
     identity: successful.identity,
     next(conversation) {
       if (conversation.input.length === 1) seen.push(String(conversation.input[0].content));
-      return successful.next(conversation);
+      return quoteOnly.next(conversation);
     },
   };
   const runner = createRunner({ model, config, directory, services, store });

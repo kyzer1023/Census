@@ -18,6 +18,7 @@ import { isReport } from "../src/report/validate.ts";
 import { createStore } from "../src/runs/store.ts";
 import { createRunner } from "../src/runs/runner.ts";
 import { replayRecordings } from "../scripts/recordings.ts";
+import { benchmarkModel } from "../scripts/fixture.ts";
 import { createServices } from "../src/tools/services.ts";
 
 async function listen(t: TestContext, handler: RequestListener) {
@@ -269,12 +270,7 @@ test("the insights feed includes figures named by checks and the inputs to check
 
 test("the insights feed exposes tool outages and failed refreshes on the retained report", async (t) => {
   let modelAvailable = true;
-  const script = new ScriptedModel(i => i === 0 ? [
-    { name: "solana_stake_pool", arguments: { poolAddress: config.stakePoolAddress } },
-    { name: "coingecko_sol_price", arguments: {} },
-  ] : [{ name: "submit_report", arguments: { insights: [
-    { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
-  ] } }]);
+  const script = benchmarkModel(config.stakePoolAddress);
   const model: AgentModel = { identity: script.identity, async next(conversation) {
     if (!modelAvailable) throw new Error("Model outage");
     return script.next(conversation);
@@ -292,7 +288,7 @@ test("the insights feed exposes tool outages and failed refreshes on the retaine
     const response = await fetch(url + "/api/insights");
     assert.equal(response.status, 200);
     const { items } = await body<FeedJson>(response);
-    assert.equal(items.length, 1);
+    assert.equal(items.length, 3);
     return items[0];
   };
   const completed = await run();
@@ -352,11 +348,17 @@ test("a SOL holder keeps its report and route when the CoinGecko entity list rec
   let clock = fixtureTime;
   let entitiesOnline = false;
   let holdingsOnline = true;
-  const script = new ScriptedModel(i => {
+  const source = "https://www.sec.gov/Archives/edgar/data/123/000000012326000012/sample.htm";
+  const passage = "On September 30, 2026 the company held 200 SOL.";
+  const script = new ScriptedModel((i, previous) => {
     if (i === 0) return [{ name: "coingecko_treasury", arguments: { entityId: "new-treasury" } }];
-    if (i === 1) return [{ name: "coingecko_sol_price", arguments: {} }];
+    if (i === 1) return [{ name: "sec_fetch_document", arguments: { url: source } }];
+    if (i === 2) return [{ name: "sec_extract_figure", arguments: {
+      documentId: (previous[1] as { data: { documentId: string } }).data.documentId, label: "SOL holdings",
+      measure: "sol_holdings", unit: "SOL", value: "200", asOf: "2026-09-30", passage,
+    } }];
     return [{ name: "submit_report", arguments: { insights: [
-      { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+      { claim: "The company held {f1}.", measure: "sol_holdings", figureIds: ["f1"], period: { kind: "current" } },
     ] } }];
   });
   const services = createServices(config, { now: () => clock, fetch: async input => {
@@ -368,8 +370,10 @@ test("a SOL holder keeps its report and route when the CoinGecko entity list rec
       case "/api/v3/companies/public_treasury/solana":
         return holdingsOnline ? Response.json({ companies: [{ name: "New Treasury", symbol: "NEW.V", total_holdings: 200 }] })
           : new Response(null, { status: 503 });
-      case "/api/v3/simple/price":
-        return Response.json({ solana: { usd: 60, last_updated_at: fixtureTime / 1000 } });
+      case "/files/company_tickers.json":
+        return Response.json({ 0: { cik_str: 123, ticker: "NEW", title: "New Treasury" } });
+      case new URL(source).pathname: return new Response(passage);
+      case "/submissions/CIK0000000123.json": return new Response(null, { status: 503 });
       default:
         assert.fail("Unexpected upstream route " + pathname);
     }
@@ -391,7 +395,7 @@ test("a SOL holder keeps its report and route when the CoinGecko entity list rec
   assert.equal(result.lastRunStatus, "completed");
   assert.deepEqual(result.unavailableTools, []);
   assert.deepEqual(result.report?.toolCalls.map(call => [call.function, call.status]),
-    [["coingecko_treasury", "invalid"], ["coingecko_sol_price", "ok"]]);
+    [["coingecko_treasury", "invalid"], ["sec_fetch_document", "ok"], ["sec_extract_figure", "ok"]]);
   assert.equal((await body<CompanyReportResponse>(await fetch(reportUrl))).lastRunStatus, "completed");
 
   entitiesOnline = true;
