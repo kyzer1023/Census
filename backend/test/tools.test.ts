@@ -363,10 +363,15 @@ test("treasury history selects the dated balance, preserves attribution and cach
   assert.equal(treasury.figures.length, 2);
   const [holding, share] = treasury.figures;
   assert.ok(holding.kind === "input" && share.kind === "input");
-  assert.equal(holding.measuredAt, "2026-11-02");
+  assert.equal(holding.measuredAt, "2026-10-30");
+  assert.equal(holding.source.recordDate, "2026-11-02");
+  assert.equal(holding.publishedAt, "2026-11-02");
+  assert.equal(holding.retrievedAt, "2026-12-10T19:34:05.000Z");
   assert.equal(holding.value, "2600948");
   assert.equal(share.value, "0.07973476639284999");
-  assert.equal(share.measuredAt, "2026-12-10T19:34:05.000Z");
+  assert.equal(share.measuredAt, null);
+  assert.equal(share.publishedAt, null);
+  assert.equal(share.retrievedAt, holding.retrievedAt);
   assert.equal(share.source.recordDate, undefined);
   assert.match(share.label, /effective date and share basis unconfirmed/);
   assert.equal(holding.attribution?.text, "Data provided by CoinGecko");

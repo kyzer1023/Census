@@ -76,7 +76,7 @@ function amountsIn(text: string, dates = datesIn(text)) {
 
 /** Issuers often print a positive magnitude for a decline. Read the direction
  * next to the percentage, never from the draft or the sign alone. */
-export function netChange(passage: string, datePassage: string, value: string, end: string) {
+export function netChange(passage: string, datePassage: string, value: string, end: string | null) {
   if (!/\b(?:constant|fixed)[ -](?:SOL )?price\b/i.test(passage)) return;
   const dates = [...new Set(datesIn(datePassage || passage).flatMap(item => item.date ?? []))];
   if (dates.length !== 2 || dates[1] !== end || dates[0] >= end) return;

@@ -41,12 +41,13 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.equal(report.figures[august.differenceFigureId!].display, "0%");
   assert.match(august.disclosureUrl ?? "", /^https:\/\//);
   assert.deepEqual([september.outcome, september.basis, september.otherDate, september.gapDays, september.reason],
-    ["unavailable", "carried_forward", "2026-09-28", 2, "earlier_record_only"]);
+    ["unavailable", "carried_forward", "2026-09-25", 5, "earlier_record_only"]);
+  assert.deepEqual([september.recordDate, september.recordGapDays], ["2026-09-28", 2]);
   assert.equal(september.differenceFigureId, undefined);
   assert.deepEqual([augustShares, septemberShares].map(row => [
     row.outcome, row.basis, row.reason, report.figures[row.otherFigureId!].measure,
   ]), Array.from({ length: 2 }, () => ["unavailable", "none", "unknown_denominator", "implied_share_count"]));
-  assert.match(cross.summary, /SOL holdings \(2026-09-30\).*CoinGecko's record is dated 2 days earlier/);
+  assert.match(cross.summary, /SOL holdings \(2026-09-30\).*2026-09-28.*measured on 2026-09-25, 5 days earlier/);
   assert.match(cross.summary, /Issuer share count \(2026-09-30\).*denominator/);
   assert.match(cross.summary, /2026-08-12.*matches exactly/);
   assert.match(cross.summary, /CoinGecko.*disclosure link.*may not be an independent measurement/);
@@ -63,8 +64,9 @@ test("the recorded sources reproduce the DFDV benchmark through the agent runtim
   assert.equal(dollarsCross?.outcome, "unavailable");
   const [december] = dollarsCross.evidence.comparisons;
   assert.deepEqual([december.filingDate, december.otherDate, december.gapDays, december.reason, december.differenceFigureId],
-    ["2026-12-04", "2026-11-02", 32, "earlier_record_only", undefined]);
-  assert.match(dollarsCross.summary, /CoinGecko's record is dated 32 days earlier/);
+    ["2026-12-04", "2026-10-30", 35, "earlier_record_only", undefined]);
+  assert.deepEqual([december.recordDate, december.recordGapDays], ["2026-11-02", 32]);
+  assert.match(dollarsCross.summary, /2026-11-02.*measured on 2026-10-30, 35 days earlier/);
   assert.match(pool.claim, /100%/);
   assert.match(pool.claim, /dfdvSOL.*HHI was 1\.00, the maximum possible concentration/);
   assert.equal(report.sources.find(source => pool.sourceIds.includes(source.id))?.title, "dfdvSOL stake pool account");
@@ -242,7 +244,7 @@ test("conflicting same-date balances are unavailable even if one matches the fil
   const cross = report.insights[0].checks.find(check => check.check === "cross_source");
   assert.equal(cross?.outcome, "unavailable");
   assert.deepEqual(cross.evidence.comparisons[0], {
-    filingFigureId: "f1", filingDate: "2026-08-12", otherDate: "2026-08-12", basis: "none",
+    filingFigureId: "f1", filingDate: "2026-08-12", recordDate: "2026-08-12", basis: "none",
     outcome: "unavailable", reason: "conflicting_records",
   });
   assert.deepEqual(report.unavailableTools, []);
@@ -430,6 +432,11 @@ const sameDateShares = "As of September 30, 2026, the company had 80 adjusted co
 const sharePassage = "As of October 1, 2026, the company disclosed 82 adjusted common shares.";
 const now = Date.parse("2026-12-10T10:00:00Z");
 
+function sampleDisclosure(holdings: number, date = asOf) {
+  return { entityId: "sample", holdings, disclosureUrl: "https://example.com/issuer/" + date, recordDate: date,
+    measuredAt: date, publishedAt: date, evidenceUrl: source };
+}
+
 function otherFetch(balance = 200): typeof fetch {
   return async (input) => {
     const url = String(input);
@@ -442,7 +449,7 @@ function otherFetch(balance = 200): typeof fetch {
     if (url === source) return new Response("<title>Sample filing</title><p>" + passage + "</p><p>" + sameDateShares +
       "</p><p>" + sharePassage + "</p>");
     if (url.includes("/transaction_history")) return Response.json({ transactions: [
-      { date: Date.parse(asOf), coin_id: "solana", holding_balance: balance },
+      { date: Date.parse(asOf), coin_id: "solana", holding_balance: balance, source_url: sampleDisclosure(balance).disclosureUrl },
     ] });
     if (url.endsWith("/public_treasury/sample")) return Response.json({ id: "sample", holdings: [
       { coin_id: "solana", amount: balance, amount_per_share: 2.5 },
@@ -521,7 +528,7 @@ test("the same runtime researches a second company and shows implied shares with
     },
   };
   const result = await runAgent({ config, profile: other, model,
-    services: createServices(config, { fetch: otherFetch(), now: () => now }), trigger: "schedule" });
+    services: createServices(config, { fetch: otherFetch(), disclosures: [sampleDisclosure(200)], now: () => now }), trigger: "schedule" });
   assert.equal(result.status, "completed");
   assert.equal(result.report.company.ticker, "SAMPLE");
   assert.equal(result.report.insights[0].claim, "SAMPLE's gross SOL per adjusted share was 2.5 on 2026-09-30.");
@@ -549,6 +556,41 @@ test("the same runtime researches a second company and shows implied shares with
   assert.ok(input.kind === "input");
   assert.equal(input.measuredAt, asOf);
   assert.equal(input.publishedAt, "2026-11-12");
+});
+
+test("only an established measurement date permits corroboration, including for a later SEC publication", async () => {
+  for (const linked of [false, true]) {
+    const upstream = otherFetch();
+    const recordDate = linked ? "2026-11-12" : asOf;
+    const services = createServices(config, { now: () => now, fetch: async (input, init) =>
+      String(input).endsWith("/transaction_history") ? Response.json({ transactions: [{
+        date: Date.parse(recordDate), coin_id: "solana", holding_balance: 200, source_url: linked ? source : "https://example.com/unknown",
+      }] }) : upstream(input, init) });
+    const result = await runAgent({ config, profile: other, model: oneCompanyModel(), services, trigger: "schedule" });
+    assert.equal(result.status, "completed");
+    assert.ok(isReport(result.report));
+    const row = result.report.insights[0].checks.find(check => check.check === "cross_source")!.evidence.comparisons[0];
+    assert.equal(row.recordDate, recordDate);
+    assert.equal(row.otherDate, linked ? asOf : undefined);
+    assert.equal(row.outcome, linked ? "pass" : "unavailable");
+    assert.equal(row.reason, linked ? undefined : "unknown_measurement_date");
+    assert.equal(Boolean(row.differenceFigureId), linked);
+    const balance = result.report.figures[row.otherFigureId!];
+    assert.equal(balance.kind, "input");
+    assert.equal(balance.measuredAt, linked ? asOf : null);
+    assert.equal(balance.publishedAt, linked ? recordDate : null);
+    assert.equal(balance.retrievedAt, new Date(now).toISOString());
+  }
+});
+
+test("an exact record label cannot override an earlier measurement date", async () => {
+  const services = createServices(config, { now: () => now, fetch: otherFetch(),
+    disclosures: [{ ...sampleDisclosure(200), measuredAt: "2026-09-25" }] });
+  const result = await runAgent({ config, profile: other, model: oneCompanyModel(), services, trigger: "schedule" });
+  assert.equal(result.status, "completed");
+  const row = result.report.insights[0].checks.find(check => check.check === "cross_source")!.evidence.comparisons[0];
+  assert.deepEqual([row.outcome, row.reason, row.recordGapDays, row.gapDays, row.differenceFigureId],
+    ["unavailable", "earlier_record_only", 0, 5, undefined]);
 });
 
 test("the agent receives citation-bound holdings qualifiers and named-pool HHI instructions", async () => {
@@ -608,7 +650,7 @@ test("issuer share measure labels preserve a basic-share claim and figure labels
 
 test("source disagreement and mixed per-share measures remain published with evidence", async () => {
   const result = await runAgent({ config, profile: other, model: oneCompanyModel({ variant: "compare" }),
-    services: createServices(config, { fetch: otherFetch(250), now: () => now }), trigger: "schedule" });
+    services: createServices(config, { fetch: otherFetch(250), disclosures: [sampleDisclosure(250)], now: () => now }), trigger: "schedule" });
   assert.equal(result.status, "completed");
   const insight = result.report.insights[0];
   assert.equal(insight.checks.find(check => check.check === "measure_distinction")?.outcome, "flag");
@@ -632,7 +674,7 @@ test("source disagreement and mixed per-share measures remain published with evi
 test("a cross-check outage keeps the insight and its completed disagreement", async () => {
   const upstream = otherFetch(250);
   const result = await runAgent({ config, profile: other, model: oneCompanyModel({ variant: "history" }),
-    services: createServices(config, { now: () => now, fetch: (input, init) =>
+    services: createServices(config, { now: () => now, disclosures: [sampleDisclosure(250)], fetch: (input, init) =>
       String(input).endsWith("/public_treasury/sample") ? Promise.resolve(new Response(null, { status: 503 }))
         : upstream(input, init) }), trigger: "schedule" });
   assert.equal(result.status, "completed");
@@ -653,7 +695,10 @@ test("an exact-date SOL Strategies disagreement flags and retains both sourced h
   const passage = "The company held 441,915 SOL as of March 31, 2026.";
   const profile = { company: { id: "hodl-cn", name: "SOL Strategies", ticker: "HODL",
     secCik: "1846839", coingeckoEntityId: "sol-strategies" } };
-  const services = createServices(config, { now: () => now, fetch: async input => {
+  const services = createServices(config, { now: () => now, disclosures: [{
+    entityId: "sol-strategies", recordDate: date, holdings: 533040, disclosureUrl: disclosure, measuredAt: date,
+    publishedAt: date, evidenceUrl: disclosure,
+  }], fetch: async input => {
     if (String(input) === url) return new Response(passage);
     if (String(input).endsWith("/transaction_history")) return Response.json({ transactions: [
       { date: Date.parse(date), coin_id: "solana", holding_balance: 533040, source_url: disclosure },
@@ -677,7 +722,7 @@ test("an exact-date SOL Strategies disagreement flags and retains both sourced h
   assert.equal(check?.outcome, "flag");
   assert.match(check.summary, /may differ in measurement date or holdings perimeter/);
   assert.deepEqual(check.evidence.comparisons, [{
-    filingFigureId: "f1", otherFigureId: "f2", filingDate: date, otherDate: date, disclosureUrl: disclosure,
+    filingFigureId: "f1", otherFigureId: "f2", filingDate: date, otherDate: date, recordDate: date, disclosureUrl: disclosure,
     differenceFigureId: "f3", basis: "exact_date", outcome: "flag", match: "beyond_tolerance",
   }]);
   assert.deepEqual(check.figureIds.map(id => result.report.figures[id].display), ["441,915 SOL", "533,040 SOL", "20.62%"]);
@@ -705,12 +750,13 @@ test("exact-date comparisons describe differences on both sides of the tolerance
   });
   const upstream = otherFetch();
   const result = await runAgent({ config, profile: { company: { ...other.company, secCik: "123" } }, model, trigger: "on_demand",
-    services: createServices(config, { now: () => now, fetch: (input, init) => {
+    services: createServices(config, { now: () => now, disclosures: balances.map(([date, , , amount]) => sampleDisclosure(amount, date)),
+      fetch: (input, init) => {
       const url = String(input);
       if (url === source) return Promise.resolve(new Response(balances.map(([, passage]) => "<p>" + passage + "</p>").join("")));
       if (url.endsWith("/transaction_history")) return Promise.resolve(Response.json({
         transactions: balances.map(([date, , , holding_balance]) =>
-          ({ date: Date.parse(date), coin_id: "solana", holding_balance })),
+          ({ date: Date.parse(date), coin_id: "solana", holding_balance, source_url: sampleDisclosure(holding_balance, date).disclosureUrl })),
       }));
       return upstream(input, init);
     } }) });
@@ -890,7 +936,7 @@ test("a current USD valuation flags an old quote and drops a future quote", asyn
     const check = (valuation?.checks ?? dropped.checks)?.find(row => row.check === "staleness");
     assert.equal(check?.outcome, outcome);
     assert.deepEqual(check.evidence.inputs.find(input => input.figureId === "f1"), {
-      figureId: "f1", measuredAt: new Date(time).toISOString(), publishedAt: fetchedAt,
+      figureId: "f1", measuredAt: new Date(time).toISOString(), publishedAt: null, retrievedAt: fetchedAt,
       limitMinutes: 60, ageMinutes, matches: false,
     });
   }

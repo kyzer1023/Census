@@ -183,7 +183,7 @@ export function latestFilingBalance(session: ToolSession, at: number) {
   let latest: InputFigure | undefined;
   for (const item of session.figures.values()) {
     if (item.kind !== "input" || item.sourceKind !== "filing" || item.measure !== "sol_holdings" ||
-      ageMinutes(item.measuredAt, at) === null || (latest && latest.measuredAt >= item.measuredAt)) continue;
+      !item.measuredAt || ageMinutes(item.measuredAt, at) === null || (latest?.measuredAt && latest.measuredAt >= item.measuredAt)) continue;
     const proof = session.proofs.get(item.id);
     if (proof?.kind === "filing" && proof.match.dateBound) latest = item;
   }
@@ -195,21 +195,25 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
   const cited = inputsOf(figures);
   const period = insight.period;
   const superseded = new Set(cited.filter(input => period.kind === "current" && input.measure === "sol_holdings" &&
-    latest && input.measuredAt < latest.measuredAt).map(input => input.id));
+    latest?.measuredAt && input.measuredAt && input.measuredAt < latest.measuredAt).map(input => input.id));
   const current = period.kind === "current" ? evaluateFreshness(cited, criteria, at, superseded) : undefined;
   const inputs: StalenessInput[] = cited.map((figure, index) => {
     const evaluated = current?.inputs[index];
     const age = evaluated ? evaluated.ageMinutes : ageMinutes(figure.measuredAt, at);
     const matches = evaluated ? evaluated.status === "fresh"
-      : figure.measure !== "coingecko_sol_per_share" && age !== null &&
+      : figure.measuredAt !== null && age !== null &&
         period.kind === "historical" && period.dates.includes(dateKey(figure.measuredAt));
-    return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt,
+    return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt, retrievedAt: figure.retrievedAt,
       ...(superseded.has(figure.id) && { supersededBy: latest?.id }),
       limitMinutes: evaluated?.limitMinutes ?? null, ageMinutes: age, matches };
   });
-  const unavailableCurrent = current?.inputs.some((input, index) => input.status === "unavailable" &&
-    (cited[index].measure !== "coingecko_sol_per_share" || ageMinutes(cited[index].measuredAt, at) === null)) ?? false;
-  const historicalDates = new Set(cited.map(input => dateKey(input.measuredAt)));
+  const unavailableCurrent = current?.inputs.some((input, index) => {
+    if (input.status !== "unavailable") return false;
+    const figure = cited[index];
+    if (figure.measure === "coingecko_sol_per_share") return false;
+    return !(insight.measure === "implied_share_count" && figure.sourceKind === "coingecko_treasury" && figure.measuredAt === null);
+  }) ?? false;
+  const historicalDates = new Set(cited.flatMap(input => input.measuredAt ? [dateKey(input.measuredAt)] : []));
   for (const input of cited) {
     if (input.measure !== "net_sol_per_share_constant_price" || input.unit !== "percent") continue;
     const change = netChange(input.source.passage!, input.source.datePassage ?? "", input.value, input.measuredAt);
@@ -280,15 +284,19 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     return pending;
   };
 
-  async function compare(filing: InputFigure, filingDate: string, other: InputFigure, otherDate: string): Promise<CrossSourceComparison> {
+  async function compare(filing: InputFigure, filingDate: string, other: InputFigure): Promise<CrossSourceComparison> {
+    const recordDate = other.source.recordDate;
     const row = {
-      filingFigureId: filing.id, otherFigureId: other.id, filingDate, otherDate, disclosureUrl: other.source.disclosureUrl,
+      filingFigureId: filing.id, otherFigureId: other.id, filingDate, recordDate, disclosureUrl: other.source.disclosureUrl,
     };
+    const otherDate = other.measuredAt;
+    if (!otherDate) return { ...row, basis: "none", outcome: "unavailable", reason: "unknown_measurement_date" };
     if (otherDate !== filingDate) {
       const gapDays = (Date.parse(filingDate) - Date.parse(otherDate)) / 86_400_000;
-      return { ...row, basis: "carried_forward", gapDays, outcome: "unavailable", reason: "earlier_record_only" };
+      const recordGapDays = recordDate ? (Date.parse(filingDate) - Date.parse(recordDate)) / 86_400_000 : undefined;
+      return { ...row, otherDate, basis: "carried_forward", gapDays, recordGapDays, outcome: "unavailable", reason: "earlier_record_only" };
     }
-    const exact = { ...row, basis: "exact_date" } as const;
+    const exact = { ...row, otherDate, basis: "exact_date" } as const;
     if (filing.value === "0") {
       return other.value === "0" ? { ...exact, outcome: "pass", match: "exact" }
         : { ...exact, outcome: "unavailable", reason: "zero_reference" };
@@ -316,7 +324,7 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
     const comparisons: CrossSourceComparison[] = [];
     const unavailableTools = new Set<ToolId>();
     for (const filing of eligible) {
-      const filingDate = dateKey(filing.measuredAt);
+      const filingDate = dateKey(filing.measuredAt!);
       const missing = { filingFigureId: filing.id, filingDate, basis: "none", outcome: "unavailable" } as const;
       const response = await (filing.measure === "sol_holdings" ? recent(filingDate)
         : current ??= session.call("coingecko_treasury", { entityId }, "runtime"));
@@ -326,14 +334,13 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
         continue;
       }
       if (isRecord(response.data) && response.data.reason === "conflicting_records") {
-        const otherDate = typeof response.data.recordDate === "string" ? response.data.recordDate : undefined;
-        comparisons.push({ ...missing, otherDate, reason: "conflicting_records" });
+        const recordDate = typeof response.data.recordDate === "string" ? response.data.recordDate : undefined;
+        comparisons.push({ ...missing, recordDate, reason: "conflicting_records" });
         continue;
       }
       if (filing.measure === "sol_holdings") {
         const other = inputsOf(response.figures)[0];
-        const otherDate = other?.source.recordDate;
-        comparisons.push(otherDate ? await compare(filing, filingDate, other, otherDate) : { ...missing, reason: "no_record" });
+        comparisons.push(other ? await compare(filing, filingDate, other) : { ...missing, reason: "no_record" });
       } else {
         const amount = inputsOf(response.figures).find(figure => figure.measure === "sol_holdings");
         const perShare = response.figures.find(figure => figure.measure === "coingecko_sol_per_share");
@@ -352,10 +359,11 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
 
     const outcome = comparisons.some(row => row.outcome === "flag") ? "flag" :
       comparisons.some(row => row.outcome === "pass") ? "pass" : "unavailable";
-    const unavailable = comparisons.flatMap(({ filingFigureId, filingDate, gapDays, reason }) => {
+    const unavailable = comparisons.flatMap(({ filingFigureId, filingDate, otherDate, recordDate, gapDays, reason }) => {
       if (!reason) return [];
       const why = reason === "earlier_record_only" && gapDays !== undefined
-        ? "CoinGecko's record is dated " + gapDays + (gapDays === 1 ? " day earlier" : " days earlier")
+        ? "CoinGecko's record dated " + recordDate + " reflects a balance measured on " + otherDate +
+          ", " + gapDays + (gapDays === 1 ? " day earlier" : " days earlier")
         : comparisonReasons[reason];
       return [measureLabels[session.figures.get(filingFigureId)!.measure] + " (" + filingDate +
         ") corroboration was unavailable because " + why];
@@ -398,6 +406,7 @@ export function createCrossSourceCheck(profile: CompanyProfile, session: ToolSes
 }
 
 const comparisonReasons: Record<NonNullable<CrossSourceComparison["reason"]>, string> = {
+  unknown_measurement_date: "the disclosure does not establish a measurement date for this CoinGecko record",
   earlier_record_only: "only an earlier provider record was available",
   no_record: "no provider record was available",
   conflicting_records: "provider records disagree for the same date",

@@ -53,7 +53,7 @@ function isCheck(value: unknown): value is InsightReport["insights"][number]["ch
       return Array.isArray(evidence.measures) && evidence.measures.every(item => member(item, measures));
     case "staleness":
       return Array.isArray(evidence.inputs) && evidence.inputs.every(row => isRecord(row) && id(row.figureId) &&
-        timestamp(row.measuredAt) && nullableTimestamp(row.publishedAt) &&
+        nullableTimestamp(row.measuredAt) && nullableTimestamp(row.publishedAt) && isInstant(row.retrievedAt) &&
         (row.limitMinutes === null || finite(row.limitMinutes)) && typeof row.matches === "boolean");
     case "pool_identity":
       return Array.isArray(evidence.accounts) && evidence.accounts.every(row => isRecord(row) &&
@@ -81,7 +81,8 @@ function isFigure(value: unknown): value is InsightReport["figures"][string] {
       text(value.formula) && Array.isArray(value.inputs) && value.inputs.length > 0 && value.inputs.every(row =>
       isRecord(row) && text(row.name) && id(row.figureId) && Number(row.figureId.slice(1)) < Number(String(value.id).slice(1)));
   }
-  if (value.kind !== "input" || !timestamp(value.measuredAt) || !nullableTimestamp(value.publishedAt) ||
+  if (value.kind !== "input" || !isInstant(value.retrievedAt) || !nullableTimestamp(value.publishedAt) ||
+    !(value.sourceKind === "coingecko_treasury" ? nullableTimestamp(value.measuredAt) : timestamp(value.measuredAt)) ||
     !member(value.sourceKind, ["filing", "coingecko_treasury", "coingecko_price", "onchain"]) ||
     !isRecord(value.source) || !text(value.source.sourceId) || !https(value.source.url) ||
     (value.source.passage !== undefined && !text(value.source.passage)) ||
@@ -138,7 +139,12 @@ export function isReport(value: unknown): value is InsightReport {
     if (figure.kind === "derived" && !figure.inputs.every(input => hasFigure(input.figureId))) return false;
   }
   return insights.every(insight => insight.figureIds.every(hasFigure) && insight.sourceIds.every(key => sourceIds.has(key)) &&
-    insight.checks.every(check => check.figureIds.every(hasFigure))) &&
+    insight.checks.every(check => check.figureIds.every(hasFigure) &&
+      (check.check !== "staleness" || check.evidence.inputs.every(row => {
+        const figure = figures[row.figureId];
+        return isRecord(figure) && row.measuredAt === figure.measuredAt && row.retrievedAt === figure.retrievedAt &&
+          row.publishedAt === figure.publishedAt;
+      })))) &&
     droppedInsights.every((row: unknown) => isRecord(row) && typeof row.claim === "string" && text(row.detail) &&
       member(row.reason, ["unbacked_figure", "unbacked_number", "no_figures", "check_failed", "tool_unavailable", "invalid", "duplicate"]) &&
       (row.checks === undefined || (listing(row.checks, isCheck) && row.checks.every(check => check.figureIds.every(hasFigure)))));

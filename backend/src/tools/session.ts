@@ -12,6 +12,7 @@ import type { SourceLink } from "../report/types.ts";
 import { isRecord } from "../tools/live.ts";
 import { isPublicKey } from "../tools/solana-addresses.ts";
 import { balanceOnOrBefore, coinGeckoAttribution, entityIdPattern, solPriceUrl, treasuryUrl } from "./coingecko.ts";
+import type { HistoryRow } from "./coingecko.ts";
 import { filingMatch } from "./evidence.ts";
 import type { FilingMatch } from "./evidence.ts";
 import { acceptsShape, functions, toolMeasures } from "./schema.ts";
@@ -46,7 +47,7 @@ const isUnit = (v: unknown): v is Unit => units.some((unit) => unit === v);
 const entry = (label: string, measure: MeasureId, unit: Unit): Metadata => ({ label, measure, unit });
 
 export function createToolSession(profile: CompanyProfile, services: Services, containsSecret: (value: unknown) => boolean) {
-  const documents = new Map<string, SecDocument>();
+  const documents = new Map<string, SecDocument & { retrievedAt: string }>();
   const extractions = new Map<string, { figure: InputFigure; match: FilingMatch }>();
   const figures = new Map<string, Figure>();
   const values = new Map<string, Rational>();
@@ -57,6 +58,25 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
   let registrant = profile.company.secCik ? { cik: profile.company.secCik, ticker: profile.company.ticker } : undefined;
   const companyEntity = profile.company.coingeckoEntityId;
   const now = () => new Date(services.now()).toISOString();
+
+  // An SEC link can supply the effective date when this run already proved
+  // the exact balance in that document. Matching a value alone is ambiguous.
+  function datedHistory(rows: HistoryRow[], entityId: string) {
+    const filed = [...figures.values()].filter((item): item is InputFigure => {
+      const proof = proofs.get(item.id);
+      return item.kind === "input" && item.measure === "sol_holdings" && proof?.kind === "filing" && proof.match.dateBound;
+    });
+    return rows.map(row => {
+      if (row.disclosure || !row.sourceUrl) return row;
+      const matches = filed.filter(item => item.source.url === row.sourceUrl && item.value === String(row.holdings));
+      const first = matches[0];
+      if (!first?.measuredAt || !first.publishedAt || matches.some(item => item.measuredAt !== first.measuredAt)) return row;
+      return { ...row, disclosure: {
+        entityId, holdings: row.holdings, recordDate: row.date, disclosureUrl: row.sourceUrl,
+        measuredAt: first.measuredAt, publishedAt: first.publishedAt, evidenceUrl: first.source.url,
+      } };
+    });
+  }
 
   function base(context: ReadContext, data: Metadata, value: Rational) {
     const { trace } = context;
@@ -97,7 +117,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
 
   function apiInput(
     context: ReadContext, fields: Metadata, value: number,
-    timing: Pick<InputFigure, "measuredAt" | "publishedAt" | "sourceKind">,
+    timing: Pick<InputFigure, "measuredAt" | "publishedAt" | "retrievedAt" | "sourceKind">,
     link: SourceLink, record: EvidenceSource = {},
     pool?: Extract<Proof, { kind: "pool" }>["account"],
   ) {
@@ -140,9 +160,10 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         const issuer = await resolveRegistrant(context);
         if ("status" in issuer) return issuer;
         if (parsed.cik !== issuer.cik) return invalid;
-        const result = read(context, await services.sec.document(parsed.url));
-        if ("status" in result) return result;
-        documents.set(result.documentId, result);
+        const response = await services.sec.document(parsed.url);
+        if (response.status !== "ok") return read(context, response);
+        const result = response.data;
+        documents.set(result.documentId, { ...result, retrievedAt: response.fetchedAt });
         const { text, tables: _tables, ...document } = result;
         return { ...document, textLength: text.length, preview: text.slice(0, 500) };
       }
@@ -178,6 +199,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         const reporter = measure === "net_sol_per_share_constant_price" ? profile.company.ticker : reportedBy;
         const figure = addInput(context, {
           kind: "input", label, measure, unit, value, measuredAt: asOf, publishedAt: document.filingDate,
+          retrievedAt: document.retrievedAt,
           sourceKind: "filing", source: { sourceId: documentId, url: document.url, passage, datePassage },
           reportedBy: typeof reporter === "string" ? reporter : undefined,
         }, source, { kind: "filing", match });
@@ -188,7 +210,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         const result = await services.gecko.price();
         if (result.status !== "ok") return read(context, result);
         apiInput(context, entry("CoinGecko SOL/USD quote", "sol_usd_price", "USD_per_SOL"), result.data.usd, {
-          measuredAt: result.data.quotedAt, publishedAt: result.fetchedAt, sourceKind: "coingecko_price",
+          measuredAt: result.data.quotedAt, publishedAt: null, retrievedAt: result.fetchedAt, sourceKind: "coingecko_price",
         }, { id: "cg-sol-quote", url: solPriceUrl, title: "CoinGecko SOL price", publisher: "CoinGecko" });
         return result.data;
       }
@@ -203,30 +225,30 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           if (result.status !== "ok") return read(context, result);
           const history = await services.gecko.history(entityId);
           if (history.status !== "ok") return read(context, history);
-          const latest = balanceOnOrBefore(history.data);
+          const latest = balanceOnOrBefore(datedHistory(history.data, entityId));
           if ("reason" in latest) return latest;
           if (latest.holdings !== result.data.holdings) return { recordDate: null, reason: "no_record" };
-          const { recordDate, disclosureUrl } = latest;
-          const timing = { measuredAt: recordDate, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury" } as const;
-          const record = { recordDate, disclosureUrl };
+          const { recordDate, disclosureUrl, evidenceUrl, measuredAt, publishedAt } = latest;
+          const timing = { measuredAt, publishedAt, retrievedAt: result.fetchedAt, sourceKind: "coingecko_treasury" } as const;
+          const record = { recordDate, disclosureUrl, evidenceUrl };
           apiInput(context, entry("CoinGecko reported SOL", "sol_holdings", "SOL"), result.data.holdings, timing, link, record);
           if (result.data.solPerShare !== null) {
             apiInput(context, entry("CoinGecko reported SOL per share (effective date and share basis unconfirmed)",
               "coingecko_sol_per_share", "SOL_per_share"), result.data.solPerShare,
-            { ...timing, measuredAt: result.fetchedAt }, link);
+            { ...timing, measuredAt: null, publishedAt: null }, link);
           }
           return record;
         }
 
         const result = await services.gecko.history(entityId);
         if (result.status !== "ok") return read(context, result);
-        const selected = balanceOnOrBefore(result.data, asOf);
+        const selected = balanceOnOrBefore(datedHistory(result.data, entityId), asOf);
         if ("reason" in selected) return selected;
-        const { recordDate, disclosureUrl, holdings } = selected;
+        const { recordDate, disclosureUrl, holdings, measuredAt, publishedAt, evidenceUrl } = selected;
         apiInput(context, entry("CoinGecko reported SOL balance", "sol_holdings", "SOL"), holdings, {
-          measuredAt: recordDate, publishedAt: result.fetchedAt, sourceKind: "coingecko_treasury",
-        }, link, { recordDate, disclosureUrl });
-        return { recordDate, disclosureUrl };
+          measuredAt, publishedAt, retrievedAt: result.fetchedAt, sourceKind: "coingecko_treasury",
+        }, link, { recordDate, disclosureUrl, evidenceUrl });
+        return { recordDate, disclosureUrl, measuredAt, publishedAt, evidenceUrl };
       }
       case "solana_stake_pool": {
         const { poolAddress } = a;
@@ -245,7 +267,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
         };
         const link = { id: "pool-" + poolAddress, title: (configured.name ?? "Solana") + " stake pool account",
           publisher: "Solana", url: pool.links.pool };
-        const timing = { measuredAt: result.fetchedAt, publishedAt: result.fetchedAt, sourceKind: "onchain" } as const;
+        const timing = { measuredAt: result.fetchedAt, publishedAt: null, retrievedAt: result.fetchedAt, sourceKind: "onchain" } as const;
         const readings = [
           [entry("Pool total SOL", "pool_total_sol", "SOL"), pool.totalPoolSol],
           [entry("Pool validator count", "pool_validator_count", "count"), pool.validatorCount],
@@ -284,7 +306,7 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
             figure?.kind === "input" && figure.measure === "coingecko_sol_per_share");
           const holdings = sourceFigures.find(figure => figure?.kind === "input" && figure.measure === "sol_holdings");
           if (references.length !== 2 || !perShare || holdings?.callId !== perShare.callId || decimal(perShare.value).numerator <= 0n) return invalid;
-          retrievedAt = perShare.publishedAt ?? undefined;
+          retrievedAt = perShare.retrievedAt;
           figureLabel = "CoinGecko-implied shares (effective date and share basis unconfirmed)";
         }
         const result: DerivedFigure = {

@@ -22,6 +22,8 @@ export interface CompanyRef {
   id: string;
   name: string;
   ticker: string;
+  listingSymbol?: string;
+  listingMarket?: string;
   secCik?: string;
   coingeckoEntityId?: string;
 }
@@ -49,12 +51,14 @@ interface FigureBase {
 
 export interface InputFigure extends FigureBase {
   kind: "input";
-  /** When the figure was measured. */
-  measuredAt: IsoDate | IsoDateTime;
-  /** When EDGAR published the filing or Census fetched the record. */
+  /** Null for provider observations without an established effective date. */
+  measuredAt: IsoDate | IsoDateTime | null;
+  /** Issuer publication, if known. */
   publishedAt: IsoDate | IsoDateTime | null;
+  retrievedAt: IsoDateTime;
   sourceKind: "filing" | "coingecko_treasury" | "coingecko_price" | "onchain";
-  source: { sourceId: string; url: string; passage?: string; datePassage?: string; recordDate?: IsoDate; disclosureUrl?: string };
+  source: { sourceId: string; url: string; passage?: string; datePassage?: string; recordDate?: IsoDate;
+    disclosureUrl?: string; evidenceUrl?: string };
   attribution?: { text: string; url: string };
   reportedBy?: string;
   scope?: "pool_wide";
@@ -84,18 +88,21 @@ export interface CrossSourceComparison {
   differenceFigureId?: FigureId;
   filingDate: IsoDate;
   otherDate?: IsoDate;
+  recordDate?: IsoDate;
+  recordGapDays?: number;
   basis: "exact_date" | "carried_forward" | "none";
   gapDays?: number;
   match?: "exact" | "within_tolerance" | "beyond_tolerance";
   disclosureUrl?: string;
   reason?: "earlier_record_only" | "no_record" | "conflicting_records" | "unknown_denominator" |
-    "zero_reference" | "tool_outage";
+    "zero_reference" | "tool_outage" | "unknown_measurement_date";
   outcome: CheckOutcome;
 }
 export interface StalenessInput {
   figureId: FigureId;
   supersededBy?: FigureId;
-  measuredAt: IsoDate | IsoDateTime;
+  measuredAt: IsoDate | IsoDateTime | null;
+  retrievedAt: IsoDateTime;
   publishedAt: IsoDate | IsoDateTime | null;
   limitMinutes: number | null;
   ageMinutes: number | null;
@@ -216,6 +223,8 @@ export interface ReportedHoldings {
   status: "reported";
   value: string;
   fetchedAt: IsoDateTime;
+  measuredAt: IsoDate | null;
+  freshness: "unavailable";
   attribution: { text: string; url: string };
 }
 export interface CompanyListItem {

@@ -147,6 +147,13 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
   assert.equal(list.companies[0].insightCount, 4);
   assert.equal(list.companies.length, 24);
   assert.equal(list.companies.find(entry => entry.company.id === "upxi-us")?.company.coingeckoEntityId, "upexi");
+  const upexi = list.companies.find(entry => entry.company.id === "upxi-us")?.holdings;
+  assert.ok(upexi?.fetchedAt);
+  assert.equal(upexi.measuredAt, null);
+  assert.equal(upexi.freshness, "unavailable");
+  const numeric = list.companies.find(entry => entry.company.ticker === "3664");
+  assert.equal(numeric?.company.listingSymbol, "3664.T");
+  assert.equal(numeric?.company.listingMarket, "T");
   assert.equal(list.companies.find(entry => entry.company.id === "hsdt-us")?.company.coingeckoEntityId, "solana-company");
   const next = list.companies[1];
   assert.ok(next);
