@@ -4,6 +4,8 @@ ENV CI=1 EXPO_NO_TELEMETRY=1
 COPY mobile/package.json mobile/package-lock.json ./
 RUN npm ci
 COPY mobile/ ./
+# The app bundles the DFDV fixture as its offline fallback.
+COPY backend/fixtures/dfdv-report.json /build/backend/fixtures/
 RUN npx expo export --platform web
 
 FROM node:24-slim AS backend
