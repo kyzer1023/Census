@@ -5,6 +5,7 @@ import type {
   DroppedInsight, Figure, Insight, InsightDraft, InsightReport, Period, RunError, RunErrorCode, Trigger, UnavailableTool,
 } from "../report/types.ts";
 import { measures } from "../report/types.ts";
+import { renderClaim } from "../report/claims.ts";
 import { checkFigureIds, measureLabels, reachable, requiredTools, topFiveValidatorShare } from "../report/figures.ts";
 import { isRecord } from "../tools/live.ts";
 import { acceptsShape, isFunction, modelTools } from "../tools/schema.ts";
@@ -93,7 +94,8 @@ function instructions(profile: CompanyProfile) {
     "The term top-five validator share is allowed when its corresponding pool tool figure is cited. Still use a placeholder for its value.",
     "Keep clock times in figure evidence. Refer to a timestamped quote or on-chain read in the claim without spelling out the time.",
     "Identify the measure and attribute company-reported net figures. Gross and net per-share measures use different inputs.",
-    "For historical insights set dates to their measurement dates. For current insights use fresh data with source timestamps.",
+    "Use relative_difference only for growth, with exactly two figure inputs for the same measure and basis, using (later - earlier) / earlier. Use the calculated endpoint figures themselves for per-share growth.",
+    "Census renders financial claims from the chosen measures, figures and dates. For historical insights supply only the supported measurement dates. For current insights use fresh data with source timestamps.",
     "Submit each finding once, even if multiple passages or figures support it.",
     "Use submit_report to finish. If it requests revisions, submit replacements only for the listed rejected claims. Accepted claims are retained. Provide no chat, recommendations, or actions. Verification status comes from Census.",
     JSON.stringify(profile),
@@ -169,7 +171,12 @@ async function assemble(
     const identity = poolIdentity(profile, figures, session);
     if (identity) checks.push(identity);
     const failedCheck = checks.some(check => check.outcome === "fail");
+    const rendered = !failedCheck && !timing.unavailableCurrent && renderClaim(profile, draft.measure, figures);
     if (!failedCheck && !timing.unavailableCurrent) {
+      if (!rendered) {
+        drop("invalid", "Use one observation or two compatible endpoints. Calculate changes from those exact figures.");
+        continue;
+      }
       const duplicate = acceptedByFinding.get(finding);
       if (duplicate) {
         drop("duplicate", `The report keeps ${duplicate.id} for this finding. ${duplicate.claim}`);
@@ -189,7 +196,7 @@ async function assemble(
         : "A required current input has a missing, invalid or future observation time.", checks);
       continue;
     }
-    if (failedCheck) {
+    if (!rendered) {
       drop("check_failed", "An insight check failed.", checks);
       continue;
     }
@@ -199,7 +206,7 @@ async function assemble(
     const sourceIds = [...new Set(inputsOf(withEvidence).map(figure => figure.source.sourceId))];
     const insight: Insight = {
       ...draft, id: "insight-" + (insights.length + 1), figureIds: ids, checks, sourceIds,
-      claim: claim.replace(placeholders, (_, id: string) => session.figures.get(id)?.display ?? ""),
+      claim: rendered,
       measureLabel: measureLabels[draft.measure], reportedBy,
     };
     insights.push(insight);

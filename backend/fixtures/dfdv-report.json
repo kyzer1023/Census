@@ -21,7 +21,7 @@
   },
   "insights": [
     {
-      "claim": "DFDV's gross SOL per adjusted share moved from 0.0705 to 0.0633, a change of -10.24%, as SOL holdings grew 10.28% and adjusted common shares grew 22.87%.",
+      "claim": "DFDV's gross SOL per adjusted share fell 10.24% from 0.0705 on 2026-08-12 to 0.0633 on 2026-09-30, while SOL holdings rose 10.28% and adjusted shares rose 22.87%.",
       "figureIds": [
         "f1",
         "f2",
@@ -200,7 +200,7 @@
       "measureLabel": "Gross SOL per issuer share"
     },
     {
-      "claim": "DFDV reported that net SOL per share at a constant SOL price rose 22.8%.",
+      "claim": "DFDV reported that net SOL per share at a constant SOL price rose 22.8% from 2026-08-12 to 2026-09-30.",
       "figureIds": [
         "f5"
       ],
@@ -266,7 +266,7 @@
       "reportedBy": "DFDV"
     },
     {
-      "claim": "DFDV's estimated gross treasury value was $156,074,069.42 at the CoinGecko SOL quote.",
+      "claim": "DFDV's estimated gross treasury value was $156,074,069.42 using 2,633,717 SOL measured on 2026-12-04 and CoinGecko's $59.26 quote at 2026-12-10T19:33:49.000Z.",
       "figureIds": [
         "f15"
       ],
@@ -364,7 +364,7 @@
       "measureLabel": "Estimated gross treasury value in USD"
     },
     {
-      "claim": "Across the dfdvSOL pool, the top validator accounted for 100% of stake, the top-five validator share was 100%, and HHI was 1.00, the maximum possible concentration.",
+      "claim": "Across the dfdvSOL pool, the top validator's share was 100%, the top-five validators' combined share was 100%, and HHI was 1.00, the maximum possible concentration.",
       "figureIds": [
         "f10",
         "f11",

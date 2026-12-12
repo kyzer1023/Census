@@ -168,7 +168,8 @@ test("distinct DFDV findings reuse figures and badges for identical filing citat
   assert.equal(result.status, "completed");
   assert.equal(isReport(result.report), true);
   assert.deepEqual(result.report.insights.map(insight => insight.claim), [
-    "Gross holdings were 2,311,523 SOL.", "Gross holdings rose from 2,311,523 SOL to 2,549,137 SOL.",
+    "DFDV SOL holdings were 2,311,523 SOL on 2026-08-12.",
+    "DFDV SOL holdings went from 2,311,523 SOL on 2026-08-12 to 2,549,137 SOL on 2026-09-30.",
   ]);
   const extractions = result.report.toolCalls.filter(call => call.function === "sec_extract_figure");
   assert.deepEqual(extractions.map(call => call.figureIds), [["f1"], ["f2"], ["f1"], ["f2"]]);
@@ -199,7 +200,9 @@ test("the DFDV net SPS finding publishes once even when equivalent citations hav
     services: createServices(config, { fetch: replay, now: () => Date.parse(stored.generatedAt) }) });
   assert.equal(result.status, "completed");
   assert.equal(isReport(result.report), true);
-  assert.deepEqual(result.report.insights.map(({ claim, figureIds }) => [claim, figureIds]), [[kept.replace("{f1}", "22.8%"), ["f1"]]]);
+  assert.deepEqual(result.report.insights.map(({ claim, figureIds }) => [claim, figureIds]), [
+    ["DFDV reported that net SOL per share at a constant SOL price rose 22.8% from 2026-08-12 to 2026-09-30.", ["f1"]],
+  ]);
   assert.deepEqual(result.report.toolCalls.filter(call => call.function === "sec_extract_figure").map(call => call.figureIds),
     [["f1"], ["f2"]]);
   assert.equal(result.report.figures.f2, undefined);
@@ -313,7 +316,7 @@ test("a fixed top-five pool metric can be named only when its figure supports th
   const result = await runAgent({ config, profile: dfdvProfile(config), model, trigger: "on_demand",
     services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: replay }) });
   assert.equal(result.status, "completed");
-  assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The top-five validator share was 100%."]);
+  assert.deepEqual(result.report.insights.map(insight => insight.claim), ["Across the dfdvSOL pool, the top-five validators' combined share was 100%."]);
   assert.deepEqual(result.report.droppedInsights.map(insight => insight.reason), ["unbacked_number", "unbacked_number"]);
 });
 
@@ -327,7 +330,8 @@ test("the recorded DFDV pool publishes distinct top-validator share and HHI insi
     services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: replay }) });
   assert.equal(result.status, "completed");
   assert.deepEqual(result.report.insights.map(insight => insight.claim),
-    ["The top validator's share was 100%.", "The pool's HHI was 1.00."]);
+    ["Across the dfdvSOL pool, the top validator's share was 100%.",
+      "Across the dfdvSOL pool, HHI was 1.00, the maximum possible concentration."]);
   assert.deepEqual(result.report.droppedInsights, []);
 });
 
@@ -352,7 +356,7 @@ test("the agent can repair rejected claim wording while retaining accepted insig
     services: createServices(config, { now: () => Date.parse(stored.generatedAt), fetch: replay }) });
   assert.equal(result.status, "completed");
   assert.deepEqual(result.report.insights.map(insight => insight.claim),
-    ["The top-five validator share was 100%.", "CoinGecko's timestamped SOL quote was $59.26."]);
+    ["Across the dfdvSOL pool, the top-five validators' combined share was 100%.", "The CoinGecko SOL quote was $59.26 on 2026-12-10T19:33:49.000Z."]);
   assert.deepEqual(result.report.droppedInsights.map(({ reason, claim }) => [reason, claim]), [["duplicate", duplicate.claim]]);
 });
 
@@ -378,7 +382,7 @@ test("repairing an unknown figure leaves only unrelated drops that were not offe
         String(input) === config.solanaRpcUrl ? Promise.resolve(new Response(null, { status: 503 })) : replay(input, init) }) });
     assert.equal(result.status, "completed");
     assert.equal(isReport(result.report), true);
-    assert.equal(result.report.insights[0].claim, "The quote was $59.26.");
+    assert.equal(result.report.insights[0].claim, "The CoinGecko SOL quote was $59.26 on 2026-12-10T19:33:49.000Z.");
     assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
       withOutage ? [[pool.claim, "tool_unavailable"]] : []);
   }
@@ -410,7 +414,7 @@ test("model errors, runtime errors and deadlines on revision keep the retained s
     };
     const result = await runAgent({ config, profile: other, model, services, trigger: "on_demand", signal: controller.signal });
     assert.equal(result.status, "completed", interruption);
-    assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The SOL quote was $60."]);
+    assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The CoinGecko SOL quote was $60 on 2026-12-10T10:00:00.000Z."]);
     assert.deepEqual(result.report.droppedInsights.map(insight => insight.reason), ["unbacked_number"]);
     assert.equal(isReport(result.report), true);
   }
@@ -520,7 +524,7 @@ test("the same runtime researches a second company and shows implied shares with
     services: createServices(config, { fetch: otherFetch(), now: () => now }), trigger: "schedule" });
   assert.equal(result.status, "completed");
   assert.equal(result.report.company.ticker, "SAMPLE");
-  assert.equal(result.report.insights[0].claim, "Gross SOL per adjusted share was 2.5.");
+  assert.equal(result.report.insights[0].claim, "SAMPLE's gross SOL per adjusted share was 2.5 on 2026-09-30.");
   const cross = result.report.insights[0].checks.find(check => check.check === "cross_source");
   assert.equal(cross?.outcome, "pass");
   assert.doesNotMatch(cross.summary, /cites a disclosure/);
@@ -591,8 +595,8 @@ test("issuer share measure labels preserve a basic-share claim and figure labels
   const result = await runAgent({ config, profile: other, model, services, trigger: "on_demand" });
   assert.equal(result.status, "completed");
   assert.deepEqual(result.report.insights.map(({ measure, measureLabel, claim }) => [measure, measureLabel, claim]), [
-    ["adjusted_common_shares", "Issuer share count", "Basic common shares outstanding totaled 80."],
-    ["gross_sol_per_adjusted_share", "Gross SOL per issuer share", "Gross SOL per basic common share was 2.5."],
+    ["adjusted_common_shares", "Issuer share count", "SAMPLE's basic common shares were 80 on 2026-09-30."],
+    ["gross_sol_per_adjusted_share", "Gross SOL per issuer share", "SAMPLE's gross SOL per basic common share was 2.5 on 2026-09-30."],
   ]);
   assert.deepEqual(result.report.insights.map(insight => insight.checks.find(check => check.check === "measure_distinction")?.summary), [
     "The insight identifies its measure as Issuer share count.",
@@ -748,7 +752,7 @@ test("publication rejects swapped filing cells, a wrong period, and values outsi
     }));
     return [action("submit_report", { insights: Array.from({ length: 7 }, (_, index) => ({
       claim: "The reported balance was {f" + (index + 1) + "}.", measure: "sol_holdings",
-      figureIds: ["f" + (index + 1)], period: { kind: "historical", dates: ["2026-09-30", "2026-08-12"] },
+      figureIds: ["f" + (index + 1)], period: { kind: "historical", dates: ["2026-09-30"] },
     })) })];
   });
   const upstream = otherFetch();
@@ -919,7 +923,7 @@ test("claims accept dates and reporting periods but reject unbacked numbers", as
       })) })]);
     const result = await runAgent({ config, profile: other, model, trigger: "on_demand", services });
     assert.equal(result.status, "completed");
-    assert.deepEqual(result.report.insights.map(insight => insight.claim), [validClaim.replace("{f1}", "$60")]);
+    assert.deepEqual(result.report.insights.map(insight => insight.claim), ["The CoinGecko SOL quote was $60 on 2026-12-10T10:00:00.000Z."]);
     assert.deepEqual(result.report.droppedInsights.map(({ claim, reason }) => [claim, reason]),
       unbacked.map(claim => [claim, "unbacked_number"]));
   }

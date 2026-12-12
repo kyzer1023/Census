@@ -74,6 +74,26 @@ function amountsIn(text: string, dates = datesIn(text)) {
   });
 }
 
+/** Issuers often print a positive magnitude for a decline. Read the direction
+ * next to the percentage, never from the draft or the sign alone. */
+export function netChange(passage: string, datePassage: string, value: string, end: string) {
+  if (!/\b(?:constant|fixed)[ -](?:SOL )?price\b/i.test(passage)) return;
+  const dates = [...new Set(datesIn(datePassage || passage).flatMap(item => item.date ?? []))];
+  if (dates.length !== 2 || dates[1] !== end || dates[0] >= end) return;
+  const matches = amountsIn(passage).filter(amount => amount.format === "percent" && amount.value === value);
+  if (matches.length !== 1) return;
+  const [{ start, end: stop }] = matches;
+  const before = passage.slice(0, start);
+  const after = passage.slice(stop);
+  const prefix = /\b(grew|rose|increased|fell|decreased|declined|growth|increase|decrease|decline)(?: by| of)?(?: approximately| about)?\s*$/i.exec(before);
+  const suffix = /^\s+(?:(?:net )?(?:SPS|SOL per (?:adjusted )?share) )?(growth|increase|decrease|decline)\b/i.exec(after);
+  const direction = prefix?.[1] ?? suffix?.[1];
+  if (!direction || !/\b(?:SPS|SOL per (?:adjusted )?share)\b/i.test(passage)) return;
+  const falls = /^(?:fell|decreas|declin)/i.test(direction);
+  if (value.startsWith("-") && !falls) return;
+  return { start: dates[0], verb: value === "0" ? "was unchanged" : falls ? "fell" : "rose" };
+}
+
 const contains = (outer: Span, inner: Span) => outer.start <= inner.start && outer.end >= inner.end;
 
 function cutsNumber(text: string, offset: number): boolean {

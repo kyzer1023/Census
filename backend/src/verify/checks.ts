@@ -8,6 +8,8 @@ import type {
 } from "../report/types.ts";
 import { measureLabels, measureUnits, perShareMeasures, reachable } from "../report/figures.ts";
 import { ageMinutes, evaluateFreshness } from "../report/freshness.ts";
+import { growthEndpoints } from "../report/comparison.ts";
+import { netChange } from "../tools/evidence.ts";
 import { isRecord } from "../tools/live.ts";
 import { dateKey } from "../tools/sec.ts";
 import type { ToolSession } from "../tools/session.ts";
@@ -86,6 +88,10 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
         else if (!proof.match.valueFound) reason = "The value is absent from the cited passage.";
         else if (!proof.match.dateFound) reason = "The measurement date is absent from the filing evidence.";
         else if (!proof.match.dateBound) reason = "The filing evidence does not pair the cited value with its measurement date.";
+        else if (figure.measure === "net_sol_per_share_constant_price" && figure.unit === "percent" &&
+          !netChange(figure.source.passage!, figure.source.datePassage ?? "", figure.value, figure.measuredAt)) {
+          reason = "Cite the issuer's constant-price SPS change, direction and both comparison dates.";
+        }
       } else if (serialize(decimal(proof.value)).value !== figure.value) {
         reason = "The input differs from the tool result.";
       }
@@ -95,6 +101,18 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
         const result = serialize(recomputed);
         const recorded = session.values.get(figure.id);
         const definition = fixedDefinitions[figure.measure];
+        if (figure.measure === "relative_difference") {
+          const pair = growthEndpoints(figure, byId);
+          if (!pair) reason = "Growth needs two distinct dates with the same measure, unit, source and share basis.";
+          else {
+            const { earlier, later } = pair;
+            const expected = evaluate("(later - earlier) / earlier", new Map([
+              ["earlier", { value: recompute(earlier.figure), unit: earlier.figure.unit }],
+              ["later", { value: recompute(later.figure), unit: later.figure.unit }],
+            ]), figure.unit);
+            if (!sameValue(expected, recomputed)) reason = "Growth must equal (later - earlier) / earlier at full precision.";
+          }
+        }
         if (definition) {
           const direct = inputsOf(figure.inputs.flatMap(({ figureId }) => byId.get(figureId) ?? []));
           const [left, right] = definition.operands.map(rule => direct.find(input =>
@@ -176,8 +194,15 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
   });
   const unavailableCurrent = current?.inputs.some((input, index) => input.status === "unavailable" &&
     (cited[index].measure !== "coingecko_sol_per_share" || ageMinutes(cited[index].measuredAt, at) === null)) ?? false;
-  const outcome = unavailableCurrent ? "unavailable" : current?.outcome ?? (inputs.some(input => input.ageMinutes !== null && !input.matches) ? "fail"
-    : inputs.some(input => input.ageMinutes === null) ? "unavailable" : "pass");
+  const historicalDates = new Set(cited.map(input => dateKey(input.measuredAt)));
+  for (const input of cited) {
+    if (input.measure !== "net_sol_per_share_constant_price" || input.unit !== "percent") continue;
+    const change = netChange(input.source.passage!, input.source.datePassage ?? "", input.value, input.measuredAt);
+    if (change) historicalDates.add(change.start);
+  }
+  const unsupported = period.kind === "historical" && period.dates.some(date => !historicalDates.has(date));
+  const outcome = unavailableCurrent ? "unavailable" : current?.outcome ??
+    (unsupported || inputs.some(input => !input.matches) ? "fail" : "pass");
   const unconfirmedDate = current && cited.some(figure => figure.measure === "coingecko_sol_per_share")
     ? "CoinGecko's effective date for SOL per share is unconfirmed, so its freshness could not be evaluated." : "";
   const timingSummary = outcome === "unavailable"
