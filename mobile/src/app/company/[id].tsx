@@ -5,10 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { StepChart } from '../../components/charts';
 import { Icon } from '../../components/Icon';
-import { Attribution, InsightCard, ReportNotice } from '../../components/report';
-import { BackButton, BadgePill, Card, deltaColor, Eyebrow, SampleNote, SectionHeader, T, Tile, Touchable } from '../../components/ui';
+import { Attribution, InsightRow, ReportNotice, Warning } from '../../components/report';
+import { BackButton, Card, deltaColor, Disclosure, SampleNote, Segmented, T, Tile, Touchable } from '../../components/ui';
 import { useCompanies, useCompanyReport } from '../../data/api';
-import { isVerified, perShareFinding, sign, type PerShareFinding } from '../../data/figures';
+import { chartRatio, findingExplanation, perShareFinding, signedDisplay, type PerShareFinding } from '../../data/figures';
 import { useChanges, useMarketCompany, useSummary, type Change, type MarketCompany, type Point } from '../../data/market';
 import type { CompanyListItem, CompanyRef } from '../../data/types';
 import { compact, date, dateTime, dayMonth, groupDigits, int, monthYear, signed } from '../../lib/format';
@@ -19,10 +19,6 @@ import { space } from '../../theme/tokens';
 type Range = '3M' | '6M' | '1Y' | 'All';
 const RANGE_DAYS: Record<Range, number | null> = { '3M': 91, '6M': 182, '1Y': 365, All: null };
 
-// Original company report (hero, key finding, holdings chart, at a glance, plain English,
-// reported changes) plus the agent's checked insights from GET /api/companies/{id}/report.
-// The key finding renders served report figures; market sections are labelled sample
-// data until GET /api/companies/{id} and /api/changes are served.
 export default function CompanyScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const companyId = String(id);
@@ -40,7 +36,8 @@ export default function CompanyScreen() {
   const report = response?.report ?? null;
   const company: CompanyRef | undefined = response?.company ?? listing?.company;
   const finding = report ? perShareFinding(report.insights, report.figures) : null;
-  const lead = finding?.insight ?? report?.insights[0];
+  const [view, setView] = useState<'findings' | 'holdings'>('findings');
+  const otherInsights = report?.insights.filter((i) => i.id !== finding?.insight.id) ?? [];
 
   if (load.state === 'loading') {
     return (
@@ -63,49 +60,57 @@ export default function CompanyScreen() {
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
       <TopBar company={company} onBack={goBack} />
-      <Hero company={company} listing={listing} market={market} />
-      <View style={{ padding: space.lg, gap: space.md }}>
-        {response ? <ReportNotice load={load.state} response={{ ...response, generatedAt: report?.generatedAt }} /> : null}
-        {finding && report ? <KeyFinding finding={finding} companyId={company.id} /> : null}
-
-        {market && marketLoad.sample ? <SampleNote endpoint={marketLoad.endpoint} snapshot={date(snapshot)} /> : null}
-        {market?.history ? <Holdings history={market.history} name={company.name} asOf={snapshot} /> : null}
-        {market ? <AtAGlance company={market} /> : null}
-
-        {lead ? (
-          <Tile style={{ padding: space.lg, gap: 6, borderRadius: 16 }}>
-            <T variant="caption" muted>In plain English · the agent's claim, checked against its sources</T>
-            <T>{lead.claim}</T>
-          </Tile>
-        ) : null}
-
-        {market ? <ReportedChanges company={market} /> : null}
-
-        <View style={{ gap: space.md, paddingTop: space.sm }}>
-          <SectionHeader title="Checked insights" />
-          {report?.insights.length ? (
-            report.insights.map((insight) => (
-              <InsightCard key={insight.id} insight={insight} figures={report.figures} companyId={company.id} />
-            ))
-          ) : (
-            <Card>
-              <T muted>
-                {report
-                  ? 'The latest report has no insights that passed their checks.'
-                  : 'No report yet. Census has not completed a run for this company.'}
-              </T>
-            </Card>
-          )}
-          {report?.droppedInsights.length ? (
-            <T variant="caption" muted>
-              {report.droppedInsights.length} claim{report.droppedInsights.length === 1 ? ' was' : 's were'} removed because a check failed or a figure had no source.
-            </T>
-          ) : null}
+      <View style={{ paddingHorizontal: space.xl, paddingTop: space.sm, gap: space.lg }}>
+        <View style={{ gap: 4 }}>
+          <T variant="caption" muted>{company.ticker}{market?.exchange ? ` · ${market.exchange}` : ''}</T>
+          <T variant="title" accessibilityRole="header">{company.name}</T>
         </View>
-
-        <T variant="caption" muted style={{ textAlign: 'center', paddingHorizontal: space.lg }}>
-          {report ? `Report generated ${dateTime(report.generatedAt)}. ` : ''}Data: CoinGecko public treasury API · company filings · Solana. Not financial advice.
-        </T>
+        <Segmented label="Company view" value={view} onChange={setView} options={[
+          { value: 'findings', label: 'Findings' }, { value: 'holdings', label: 'Holdings' },
+        ]} />
+        {view === 'findings' ? (
+          <>
+            {response ? <ReportNotice load={load.state} response={{ ...response, generatedAt: report?.generatedAt }} /> : null}
+            {finding ? <KeyFinding finding={finding} companyId={company.id} /> : null}
+            {report && otherInsights.length ? (
+              <View style={{ gap: space.sm }}>
+                <T variant="heading" accessibilityRole="header">{finding ? 'Other findings' : 'Findings'}</T>
+                <Card style={{ padding: 0, gap: 0 }}>
+                  {otherInsights.map((insight, i) => (
+                    <InsightRow key={insight.id} insight={insight} figures={report.figures} companyId={company.id}
+                      last={i === otherInsights.length - 1} />
+                  ))}
+                </Card>
+              </View>
+            ) : null}
+            {!report?.insights.length ? (
+              <Card>
+                <T>{load.state === 'error' ? 'Couldn’t load this report.' : 'No report yet.'}</T>
+                {load.state === 'error' ? (
+                  <Touchable accessibilityRole="button" onPress={load.reload}><T color={colors.link}>Try again</T></Touchable>
+                ) : <T muted>Open Holdings for the latest reported balance.</T>}
+              </Card>
+            ) : null}
+            {report ? (
+              <T variant="caption" muted>
+                Report generated {dateTime(report.generatedAt)}
+                {report.droppedInsights.length ? ` · ${report.droppedInsights.length} claims excluded` : ''}
+              </T>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {market && marketLoad.sample ? <SampleNote snapshot={date(snapshot)} /> : null}
+            <Balance listing={listing} market={market} />
+            {market?.history ? <Holdings history={market.history} name={company.name} asOf={snapshot} /> : null}
+            {market ? (
+              <View>
+                <Disclosure title="At a glance"><AtAGlance company={market} /></Disclosure>
+                <Disclosure title="Reported changes"><ReportedChanges company={market} /></Disclosure>
+              </View>
+            ) : null}
+          </>
+        )}
       </View>
     </ScrollView>
   );
@@ -118,7 +123,7 @@ function TopBar({ company, onBack }: { company: CompanyRef; onBack: () => void }
   const watched = isWatched(company.id);
   return (
     <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-      <BackButton label="Companies" onPress={onBack} />
+      <BackButton label="Back" onPress={onBack} />
       <Touchable
         accessibilityRole="button"
         accessibilityLabel={watched ? `Remove ${company.ticker} from watchlist` : `Add ${company.ticker} to watchlist`}
@@ -132,120 +137,66 @@ function TopBar({ company, onBack }: { company: CompanyRef; onBack: () => void }
   );
 }
 
-function Hero({ company, listing, market }: {
-  company: CompanyRef; listing?: CompanyListItem; market?: MarketCompany;
-}) {
-  const { colors } = useTheme();
-  // A filing-based estimate can use a different balance from the directory.
-  // Keep its value and freshness together in the checked insights below.
+function Balance({ listing, market }: { listing?: CompanyListItem; market?: MarketCompany }) {
   const holdings = listing?.holdings;
-  const delta = market?.lastChange.delta;
-  const meta = [
-    holdings ? `CoinGecko holdings fetched ${dateTime(holdings.fetchedAt)} · measurement date unconfirmed`
-      : market ? `holdings as of ${date(market.holdingsDate)}` : null,
-  ].filter(Boolean).join(' · ');
+  if (!holdings && !market) return <T muted>Holdings unavailable.</T>;
   return (
-    <View style={{ paddingHorizontal: space.xl, paddingTop: space.xs, gap: space.xs }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <T variant="caption" muted>{company.ticker}{market?.exchange ? ` · ${market.exchange}` : ''}</T>
-        {holdings || market ? <BadgePill badge="reported" /> : null}
-      </View>
-      <T variant="title" accessibilityRole="header">{company.name}</T>
-      {holdings || market ? (
-        <T variant="largeTitle" tabular>{holdings ? groupDigits(holdings.value) : int(market!.holdings)} SOL</T>
-      ) : null}
-      {meta || delta !== undefined ? (
-        <T variant="caption" muted>
-          {meta}
-          {delta !== undefined ? (
-            <>
-              {meta ? ' · ' : ''}
-              <T variant="caption" color={deltaColor(colors, delta)} tabular>{signed(delta)} last change</T>
-            </>
-          ) : null}
-        </T>
-      ) : null}
+    <View style={{ gap: 4 }}>
+      <T variant="largeTitle" tabular>{holdings ? groupDigits(holdings.value) : int(market!.holdings)} SOL</T>
+      <T variant="caption" muted>
+        {holdings ? `Fetched ${dateTime(holdings.fetchedAt)} · measurement date unconfirmed`
+          : `Reported ${date(market!.holdingsDate)}`}
+      </T>
       {holdings ? <Attribution attribution={holdings.attribution} /> : null}
     </View>
   );
 }
 
-/** Original key-finding card, filled from the report's served figures (figure.display). */
 function KeyFinding({ finding, companyId }: { finding: PerShareFinding; companyId: string }) {
   const { colors } = useTheme();
   const router = useRouter();
-  const { sol, shares, perShare, change, solChange, sharesChange } = finding;
-  const startDate = sol.start.measuredAt;
-  const endDate = sol.end.measuredAt;
-  const range = startDate && endDate ? `${dayMonth(startDate)} → ${date(endDate)}`.toUpperCase() : '';
-  const solSign = solChange ? sign(solChange.value) : Math.sign(Number(sol.end.value) - Number(sol.start.value));
-  const perShareSign = sign(change.value);
-  const tone = (v: number) => (v > 0 ? colors.up : v < 0 ? colors.down : colors.text);
-  const verified = [sol.start, sol.end, shares.start, shares.end].every(isVerified);
-
+  const { sol, shares, solChange, sharesChange, change, insight } = finding;
+  const metrics = [
+    { label: 'SOL held', change: solChange, pair: sol },
+    { label: `${finding.shareBasis[0].toUpperCase()}${finding.shareBasis.slice(1)} shares`, change: sharesChange, pair: shares },
+    { label: 'Gross SOL per share', change, pair: finding.perShare },
+  ];
+  // Scale the comparison bars from the served changes, with a shared zero.
+  const extent = Math.max(...metrics.map((m) => Math.abs(chartRatio(m.change))));
   return (
-    <Card>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
-        <Eyebrow color={colors.accentText}>KEY FINDING{range ? ` · ${range}` : ''}</Eyebrow>
-        {verified ? <BadgePill badge="verified" /> : null}
-      </View>
-      <T variant="title" size={26} lineHeight={30} accessibilityRole="header">
-        {solSign > 0 ? 'More SOL, ' : solSign < 0 ? 'Less SOL, ' : 'Unchanged SOL, '}
-        <T variant="title" size={26} lineHeight={30} color={tone(perShareSign)}>
-          {perShareSign < 0 ? (solSign > 0 ? 'but less per share.' : 'and less per share.')
-            : perShareSign > 0 ? 'and more per share.' : 'and no change per share.'}
+    <Card style={{ gap: space.lg, padding: space.xl }}>
+      <View style={{ gap: space.sm }}>
+        <T variant="caption" muted>
+          {sol.start.measuredAt && sol.end.measuredAt ? `${date(sol.start.measuredAt)} – ${date(sol.end.measuredAt)}` : insight.measureLabel}
         </T>
-      </T>
-      <View style={{ flexDirection: 'row', gap: 6 }}>
-        <Stat
-          label="SOL held"
-          value={solChange?.display}
-          valueColor={solChange ? tone(sign(solChange.value)) : colors.text}
-          detail={`${compact(Number(sol.start.value))} → ${compact(Number(sol.end.value))}`}
-        />
-        <Stat
-          label="Shares"
-          value={sharesChange?.display}
-          valueColor={colors.text}
-          detail={`${compact(Number(shares.start.value), 1)} → ${compact(Number(shares.end.value), 1)}`}
-        />
-        <Stat
-          label="SOL / share"
-          value={change.display}
-          valueColor={tone(perShareSign)}
-          detail={`${perShare.start.display.replace(/^0/, '')} → ${perShare.end.display.replace(/^0/, '')}`}
-          tint={perShareSign < 0 ? colors.downTint : colors.upTint}
-        />
+        <T variant="title" accessibilityRole="header">{findingExplanation(finding)}</T>
+        <Warning insight={insight} />
       </View>
-      <Touchable
-        accessibilityRole="link"
-        onPress={() => router.push({ pathname: '/evidence/[id]', params: { id: companyId, insight: finding.insight.id } })}
-        style={styles.evidenceLink}
-      >
-        <T weight="semibold" color={colors.link}>See evidence and math</T>
-        <Icon name="forward" size={18} color={colors.link} strokeWidth={2.5} />
+      {metrics.map((m) => {
+        const value = chartRatio(m.change);
+        const width = extent ? Math.abs(value) / extent * 50 : 0;
+        const color = value < 0 ? colors.down : colors.accent;
+        return (
+          <View key={m.label} style={{ gap: space.sm }}>
+            <View style={styles.between}>
+              <T style={{ flex: 1 }}>{m.label}</T>
+              {m.change ? <T weight="semibold" tabular color={value < 0 ? colors.down : colors.text}>{signedDisplay(m.change)}</T> : null}
+            </View>
+            {m.change && Number.isFinite(width) ? (
+              <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.surface2 }}>
+                <View style={{ width: `${width}%`, left: `${value < 0 ? 50 - width : 50}%`, height: 8, borderRadius: 4, backgroundColor: color }} />
+                <View style={{ position: 'absolute', width: 1, top: -3, bottom: -3, left: '50%', backgroundColor: colors.muted }} />
+              </View>
+            ) : <T variant="caption" muted>{m.pair.start.display} → {m.pair.end.display}</T>}
+          </View>
+        );
+      })}
+      <Touchable accessibilityRole="link" onPress={() => router.push({ pathname: '/evidence/[id]', params: { id: companyId, insight: insight.id } })}
+        style={[styles.evidenceLink, { backgroundColor: colors.accent }]}>
+        <T weight="semibold" color={colors.onAccent}>See evidence and math</T>
+        <Icon name="forward" size={18} color={colors.onAccent} />
       </Touchable>
     </Card>
-  );
-}
-
-/** A tile without a served % change shows the from → to values as its main line. */
-function Stat({ label, value, valueColor, detail, tint }: {
-  label: string; value?: string; valueColor: string; detail: string; tint?: string;
-}) {
-  const { colors } = useTheme();
-  return (
-    <View style={[styles.stat, { backgroundColor: tint ?? colors.surface2 }]}>
-      <T variant="caption" muted={!tint}>{label}</T>
-      {value ? (
-        <>
-          <T variant="heading" size={value.length > 5 ? 18 : 22} lineHeight={28} tabular color={valueColor} numberOfLines={1}>{value}</T>
-          <T variant="caption" muted={!tint} tabular>{detail}</T>
-        </>
-      ) : (
-        <T variant="heading" size={16} lineHeight={22} tabular color={valueColor}>{detail}</T>
-      )}
-    </View>
   );
 }
 
@@ -334,7 +285,6 @@ function AtAGlance({ company }: { company: MarketCompany }) {
 
   return (
     <Card>
-      <T variant="heading" accessibilityRole="header">At a glance</T>
       <View style={styles.grid}>
         {tiles.map((tile) => (
           <Tile key={tile.label} style={styles.gridItem}>
@@ -359,11 +309,12 @@ function ReportedChanges({ company }: { company: MarketCompany }) {
 
   return (
     <Card style={{ gap: 0 }}>
-      <SectionHeader
-        title="Reported changes"
-        action={list.length > 4 ? (expanded ? 'Show less' : `All ${list.length}`) : undefined}
-        onAction={() => setExpanded(!expanded)}
-      />
+      {list.length > 4 ? (
+        <Touchable accessibilityRole="button" accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <T color={colors.link} weight="medium">{expanded ? 'Show less' : `Show all ${list.length} changes`}</T>
+        </Touchable>
+      ) : null}
       {shown.map((change, i) => (
         <Touchable
           key={change.date + i}
@@ -393,8 +344,7 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.sm },
   star: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  stat: { flex: 1, gap: 2, paddingVertical: space.md, paddingHorizontal: 10, borderRadius: 12 },
-  evidenceLink: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  evidenceLink: { borderRadius: 10, padding: space.md, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rangeButton: { height: 32, minHeight: 32, minWidth: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   gridItem: { flexBasis: '47%', flexGrow: 1 },

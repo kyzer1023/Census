@@ -15,7 +15,9 @@ npm --prefix mobile ci
 npm --prefix mobile run demo
 ```
 
-Open [the overview](http://127.0.0.1:8787/) and follow **Full report** → **See evidence and math**. The [DFDV report](http://127.0.0.1:8787/company/dfdv) also includes a CoinGecko per-share figure with an unconfirmed date. The evidence screen separates its retrieval time from the unknown measurement date.
+Open [Home](http://127.0.0.1:8787/) and choose **See why** to compare changes in SOL, adjusted shares and SOL per share. Choose **See evidence and math**, then expand **CoinGecko comparison** or **Filing excerpts** to inspect the sources. The [narrated walkthrough](docs/demo/census-walkthrough.mp4) follows this path.
+
+Switch to **Holdings** on the [DFDV report](http://127.0.0.1:8787/company/dfdv) for history, or open **Market overview** from Home for highlights and charts. [Insights](http://127.0.0.1:8787/insights) lists the other findings. Open the CoinGecko per-share figure and expand **Source figures** to see the retrieval time separately from the unconfirmed measurement date.
 
 The command exports the web app, replays recorded SEC, CoinGecko and Solana responses through the agent with a scripted model, and serves the UI and API together on loopback. It needs no credentials and keeps the report in memory. Freshness uses the current clock, so old quotes and pool readings will be flagged. Only DFDV has a report. The other companies come from the recorded directory. Market charts, activity and holdings history use labelled UI samples.
 

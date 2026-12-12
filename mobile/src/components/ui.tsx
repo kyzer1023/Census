@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -96,6 +96,29 @@ export function Touchable({ style, children, ...rest }: PressableProps & { style
   );
 }
 
+export function Disclosure({ title, status, children, expanded = false }: {
+  title: string;
+  status?: ReactNode;
+  children: ReactNode;
+  expanded?: boolean;
+}) {
+  const [open, setOpen] = useState(expanded);
+  const { colors } = useTheme();
+  return (
+    <View style={{ borderBottomColor: colors.border, borderBottomWidth: 1 }}>
+      <Touchable accessibilityRole="button" accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)} style={styles.disclosure}>
+        <T weight="medium" style={{ flex: 1 }}>{title}</T>
+        {status}
+        <View style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}>
+          <Icon name="forward" size={18} color={colors.muted} />
+        </View>
+      </Touchable>
+      {open ? <View style={{ paddingBottom: space.lg, gap: space.sm }}>{children}</View> : null}
+    </View>
+  );
+}
+
 /* ---------- Badges & chips ---------- */
 
 /** Shown only for figures Selina has verified against a filing (verification.status === 'verified'). */
@@ -114,13 +137,12 @@ export function BadgePill({ badge }: { badge: 'verified' | 'reported' }) {
 }
 
 /** Labels a section that shows bundled sample data because its endpoint isn't served yet. */
-export function SampleNote({ endpoint, snapshot }: { endpoint: string; snapshot?: string }) {
+export function SampleNote({ snapshot }: { snapshot?: string }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.sample, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
       <T variant="caption" muted>
-          Sample data{snapshot ? ` · CoinGecko snapshot ${snapshot}` : ''}
-          {process.env.EXPO_PUBLIC_DEMO === '1' ? '' : ` · waiting for ${endpoint.split('?')[0]}`}
+        Sample data{snapshot ? ` · CoinGecko snapshot ${snapshot}` : ''}
       </T>
     </View>
   );
@@ -178,9 +200,9 @@ export function Segmented<V extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected }}
             onPress={() => onChange(option.value)}
-            style={[styles.segment, selected && { backgroundColor: colors.accent }]}
+            style={[styles.segment, selected && { backgroundColor: colors.surface }]}
           >
-            <T variant="label" weight={selected ? 'semibold' : 'medium'} color={selected ? colors.onAccent : colors.text}>
+            <T variant="label" weight={selected ? 'semibold' : 'medium'} color={selected ? colors.text : colors.muted}>
               {option.label}
             </T>
           </Pressable>
@@ -196,11 +218,11 @@ export function ScreenHeader({ eyebrow, title, right }: { eyebrow?: string; titl
   const insets = useSafeAreaInsets();
   return (
     <View style={{ paddingTop: insets.top + 14, paddingHorizontal: space.xl, gap: space.xs }}>
+      {eyebrow ? <T variant="label" muted>{eyebrow}</T> : null}
       <View style={styles.headerRow}>
-        <T variant="label" muted style={{ flex: 1 }}>{eyebrow}</T>
+        <T variant="largeTitle" accessibilityRole="header" style={{ flex: 1 }}>{title}</T>
         {right}
       </View>
-      <T variant="largeTitle" accessibilityRole="header">{title}</T>
     </View>
   );
 }
@@ -208,7 +230,7 @@ export function ScreenHeader({ eyebrow, title, right }: { eyebrow?: string; titl
 export function BackButton({ label, onPress }: { label: string; onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <Touchable accessibilityRole="link" accessibilityLabel={`Back to ${label}`} onPress={onPress} style={styles.back}>
+    <Touchable accessibilityRole="link" accessibilityLabel={label === 'Back' ? 'Back' : `Back to ${label}`} onPress={onPress} style={styles.back}>
       <Icon name="back" size={22} color={colors.link} strokeWidth={2.5} />
       <T color={colors.link} size={16}>{label}</T>
     </Touchable>
@@ -252,7 +274,8 @@ const styles = StyleSheet.create({
   sample: { alignSelf: 'flex-start', borderRadius: radius.chip, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 2 },
   chip: { height: 36, paddingHorizontal: 14, borderRadius: radius.chip, borderWidth: 1, justifyContent: 'center' },
   segmented: { flexDirection: 'row', padding: 2, borderRadius: 10 },
-  segment: { flex: 1, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  segment: { flex: 1, minHeight: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  disclosure: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 56, paddingVertical: space.sm },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: touch.minHeight },
   back: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: space.sm, alignSelf: 'flex-start' },
 });

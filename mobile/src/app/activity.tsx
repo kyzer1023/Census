@@ -38,7 +38,7 @@ export default function ActivityScreen() {
       </View>
 
       <View style={{ padding: space.lg, gap: space.lg }}>
-        {market.sample ? <SampleNote endpoint={market.endpoint} snapshot={date(snapshot)} /> : null}
+        {market.sample ? <SampleNote snapshot={date(snapshot)} /> : null}
         <Segmented<Filter>
           label="Filter activity"
           value={filter}

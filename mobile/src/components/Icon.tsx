@@ -1,7 +1,7 @@
 import Svg, { Circle, Path } from 'react-native-svg';
 
 export type IconName =
-  | 'back' | 'forward' | 'star' | 'settings' | 'search' | 'info'
+  | 'brand' | 'activity' | 'back' | 'forward' | 'star' | 'settings' | 'search' | 'info'
   | 'check' | 'home' | 'list' | 'insights' | 'sort';
 
 type Props = { name: IconName; size?: number; color: string; strokeWidth?: number; filled?: boolean };
@@ -18,6 +18,13 @@ export function Icon({ name, size = 24, color, strokeWidth = 2, filled = false }
       strokeLinecap="round"
       strokeLinejoin="round"
     >
+      {name === 'brand' && (
+        <>
+          <Path d="M19.7 5.6a10 10 0 1 0 0 12.8M16.4 8.3a5.75 5.75 0 1 0 0 7.4" />
+          <Circle cx="12" cy="12" r="1.5" fill={color} stroke="none" />
+        </>
+      )}
+      {name === 'activity' && <Path d="M2 12h5l3-8 4 16 3-8h5" />}
       {name === 'back' && <Path d="M15 18l-6-6 6-6" />}
       {name === 'forward' && <Path d="M9 18l6-6-6-6" />}
       {name === 'star' && (

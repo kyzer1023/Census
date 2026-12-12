@@ -1,10 +1,9 @@
 import { useRouter } from 'expo-router';
-import { Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { CompanyRow } from '../../components/rows';
-import { Card, ScreenHeader, T, Touchable } from '../../components/ui';
+import { Card, Disclosure, ScreenHeader, T, Touchable } from '../../components/ui';
 import { useCompanies } from '../../data/api';
-import { marketListFields } from '../../data/market';
 import type { CompanyListItem } from '../../data/types';
 import { useWatchlist, type AlertKey } from '../../state/watchlist';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -20,7 +19,8 @@ export default function WatchlistScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const { ids, alerts, setAlert } = useWatchlist();
-  const all = useCompanies().data?.companies ?? [];
+  const load = useCompanies();
+  const all = load.data?.companies ?? [];
   const companies = ids
     .map((id) => all.find((item) => item.company.id === id))
     .filter((item): item is CompanyListItem => Boolean(item));
@@ -28,7 +28,6 @@ export default function WatchlistScreen() {
   return (
     <ScrollView style={{ backgroundColor: colors.bg }}>
       <ScreenHeader
-        eyebrow={`${companies.length} ${companies.length === 1 ? 'COMPANY' : 'COMPANIES'}`}
         title="Watchlist"
         right={
           <Touchable
@@ -44,22 +43,20 @@ export default function WatchlistScreen() {
 
       <View style={{ padding: space.lg, gap: space.lg }}>
         <View style={{ gap: space.sm }}>
-          <T variant="label" weight="semibold" muted accessibilityRole="header">WATCHING</T>
-          {companies.length ? (
+          {load.state === 'loading' ? <ActivityIndicator color={colors.accent} /> : companies.length ? (
             <Card style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
               {companies.map((item, i) => (
-                <CompanyRow key={item.company.id} item={item} market={marketListFields(item.company.id)} last={i === companies.length - 1} />
+                <CompanyRow key={item.company.id} item={item} last={i === companies.length - 1} />
               ))}
             </Card>
           ) : (
             <Card>
-              <T muted>Tap the star on a company report to watch it here.</T>
+              <T muted>{ids.length ? 'Watched companies are currently unavailable.' : 'Tap the star on a company report to watch it here.'}</T>
             </Card>
           )}
         </View>
 
-        <View style={{ gap: space.sm }}>
-          <T variant="label" weight="semibold" muted accessibilityRole="header">NOTIFY ME WHEN</T>
+        <Disclosure title="Alert preferences" status={<T variant="caption" muted>Preview</T>}>
           <Card style={{ padding: 0, gap: 0 }}>
             {ALERTS.map((alert, i) => (
               <View
@@ -83,9 +80,9 @@ export default function WatchlistScreen() {
             ))}
           </Card>
           <T variant="caption" muted style={{ paddingHorizontal: space.xs }}>
-            Alerts fire when CoinGecko or a filing records a change, which can be days after the trade. Each alert shows that date. Alerts need a backend notification service, which isn't in the MVP yet.
+            This preview stores preferences for the session. No notifications are sent.
           </T>
-        </View>
+        </Disclosure>
       </View>
     </ScrollView>
   );

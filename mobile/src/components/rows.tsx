@@ -5,9 +5,8 @@ import { useCompanies } from '../data/api';
 import { groupByMonth, marketListFields, type Change, type MarketListFields } from '../data/market';
 import type { CompanyListItem } from '../data/types';
 import { dayPadded, date as fmtDate, groupDigits, int, monthHeading, signed } from '../lib/format';
-import { runStatusLabel } from './report';
 import { useTheme } from '../theme/ThemeProvider';
-import { fonts, space } from '../theme/tokens';
+import { space } from '../theme/tokens';
 import { Icon } from './Icon';
 import { deltaColor, T, Touchable } from './ui';
 
@@ -18,7 +17,7 @@ export function useCompanyName() {
     list.find((item) => item.company.id === id)?.company.name ?? marketListFields(id)?.name ?? id;
 }
 
-/* ---------- Timeline (Home, Activity) ---------- */
+/* ---------- Timeline (Market, Activity) ---------- */
 
 export function Timeline({ changes }: { changes: Change[] }) {
   const groups = groupByMonth(changes);
@@ -73,59 +72,29 @@ function TimelineRow({ change, last }: { change: Change; last: boolean }) {
 
 /* ---------- Company list rows (Companies, Watchlist) ---------- */
 
-export function Avatar({ ticker }: { ticker: string }) {
-  const { colors } = useTheme();
-  return (
-    <View style={[styles.avatar, { backgroundColor: colors.surface2 }]}>
-      <T color={colors.accentText} style={{ fontFamily: fonts.display, fontSize: 13 }}>{ticker.slice(0, 2).toUpperCase()}</T>
-    </View>
-  );
-}
-
-/** Two-letter monogram: ticker letters, or the name when the ticker is numeric. */
-export function monogram(ticker: string, name: string) {
-  const letters = ticker.replace(/[^A-Za-z]/g, '');
-  return (letters.length >= 2 ? letters : name.replace(/[^A-Za-z]/g, '')).slice(0, 2);
-}
-
-/**
- * Original row layout (name, ticker and holdings, last change on the right) plus the
- * agent report status from /api/companies. Holdings prefer the live CoinGecko figure
- * from /api/companies; the last change comes from `market` (sample until served).
- */
-export function CompanyRow({ item, market, last }: { item: CompanyListItem; market?: MarketListFields; last?: boolean }) {
+/** Prioritize the balance. Show changes only when the user requests them. */
+export function CompanyRow({ item, market, last, changes = false }: {
+  item: CompanyListItem; market?: MarketListFields; last?: boolean; changes?: boolean;
+}) {
   const { colors } = useTheme();
   const router = useRouter();
-  const { company, insightCount, checkOutcomes } = item;
-  const holdings = item.holdings ? groupDigits(item.holdings.value) : market ? int(market.holdings) : null;
-  const status = runStatusLabel(item.lastRunStatus, item.usingFixture);
-  const flags = checkOutcomes.flag + checkOutcomes.fail;
-  const change = market?.lastChange;
-  const report = [insightCount ? `${insightCount} insights` : null, status, flags ? `${flags} flagged` : null]
-    .filter(Boolean)
-    .join(' · ');
-
+  const { company, holdings } = item;
+  const amount = holdings ? groupDigits(holdings.value) : null;
+  const change = changes && market?.lastChange;
   return (
-    <Touchable
-      accessibilityRole="link"
-      accessibilityLabel={`${company.name}, ${holdings ? `${holdings} SOL` : 'holdings unavailable'}${change ? `, latest change ${signed(change.delta)} on ${fmtDate(change.date)}` : ''}, ${report}`}
-      onPress={() => router.push(`/company/${company.id}`)}
-      style={[styles.companyRow, !last && { borderBottomWidth: 1, borderBottomColor: colors.border }]}
-    >
-      <Avatar ticker={monogram(company.ticker, company.name)} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight="medium" size={16} lineHeight={22} numberOfLines={1}>{company.name}</T>
-        <T variant="caption" muted tabular numberOfLines={1}>
-          {company.ticker} · {holdings ? `${holdings} SOL` : 'Holdings unavailable'}
-        </T>
-        <T variant="caption" color={flags ? colors.down : colors.muted} numberOfLines={1}>{report}</T>
+    <Touchable accessibilityRole="link" onPress={() => router.push(`/company/${company.id}`)}
+      style={[styles.companyRow, !last && { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <T weight="medium" numberOfLines={2}>{company.name}</T>
+        <T variant="caption" muted>{company.ticker}{item.insightCount > 0 ? ' · Report' : ''}</T>
       </View>
       {change ? (
         <View style={{ alignItems: 'flex-end' }}>
-          <T weight="semibold" tabular color={deltaColor(colors, change.delta)}>{signed(change.delta)}</T>
+          <T weight="semibold" tabular color={deltaColor(colors, change.delta)}>{signed(change.delta)} SOL</T>
           <T variant="caption" muted>{fmtDate(change.date)}</T>
         </View>
-      ) : null}
+      ) : <T weight="semibold" tabular>{!changes && amount ? `${amount} SOL` : '—'}</T>}
+      <Icon name="forward" size={16} color={colors.muted} />
     </Touchable>
   );
 }
@@ -136,6 +105,5 @@ const styles = StyleSheet.create({
   railLine: { width: 2 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   timelineBody: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm, paddingVertical: 6 },
-  avatar: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   companyRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingVertical: 10, paddingHorizontal: 14 },
 });

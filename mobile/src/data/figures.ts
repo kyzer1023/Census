@@ -8,25 +8,35 @@ export type FigureMap = Record<FigureId, Figure>;
 
 export const isVerified = (figure: Figure) => figure.verification.status === 'verified';
 
-export const isCoinGecko = (figure: Figure): figure is InputFigure =>
-  figure.kind === 'input' && (figure.sourceKind === 'coingecko_treasury' || figure.sourceKind === 'coingecko_price');
-
 /** Figures cited by an insight, in claim order, skipping any missing IDs. */
 export function citedFigures(insight: Insight, figures: FigureMap): Figure[] {
   return insight.figureIds.map((id) => figures[id]).filter((f): f is Figure => Boolean(f));
 }
 
-/** Every input figure a figure depends on, following derived formulas. */
-export function inputsOf(figure: Figure, figures: FigureMap, seen = new Set<FigureId>()): InputFigure[] {
-  if (seen.has(figure.id)) return [];
-  seen.add(figure.id);
-  if (figure.kind === 'input') return [figure];
-  return figure.inputs.flatMap(({ figureId }) => (figures[figureId] ? inputsOf(figures[figureId], figures, seen) : []));
+/** Deduplicate the complete evidence trail, even when two changes share an input. */
+export function evidenceFigures(ids: FigureId[], figures: FigureMap): Figure[] {
+  const seen = new Map<FigureId, Figure>();
+  function visit(id: FigureId) {
+    const figure = figures[id];
+    if (!figure || seen.has(id)) return;
+    seen.set(id, figure);
+    if (figure.kind === 'derived') figure.inputs.forEach((input) => visit(input.figureId));
+  }
+  ids.forEach(visit);
+  return [...seen.values()];
 }
 
-/** CoinGecko attribution for a figure or any CoinGecko input behind it. */
-export function attributionFor(figure: Figure, figures: FigureMap): { text: string; url: string } | undefined {
-  return inputsOf(figure, figures).find((f) => f.attribution)?.attribution;
+/** A single filing sentence may supply both dates. Keep each value with its own metadata. */
+export function groupInputs(inputs: InputFigure[]): InputFigure[][] {
+  const groups = new Map<string, InputFigure[]>();
+  for (const input of inputs) {
+    const key = input.sourceKind === 'filing' && input.source.passage
+      ? JSON.stringify([input.source.url, input.source.passage]) : input.id;
+    const group = groups.get(key);
+    if (group) group.push(input);
+    else groups.set(key, [input]);
+  }
+  return [...groups.values()];
 }
 
 /** Keep historical verification intact. Current claims age after the report was generated. */
@@ -53,11 +63,6 @@ export function worstOutcome(insight: Insight): CheckOutcome {
   );
 }
 
-/** Checks that cite a figure, so flags can sit next to the figures they affect. */
-export function checksFor(insight: Insight, figureId: FigureId) {
-  return displayChecks(insight).filter((c) => c.figureIds.includes(figureId));
-}
-
 export const TOOL_LABEL: Record<ToolId, string> = {
   sec_filing: 'SEC filings',
   coingecko_treasury: 'CoinGecko treasury data',
@@ -81,10 +86,11 @@ export const OUTCOME_LABEL: Record<CheckOutcome, string> = {
   unavailable: 'Unavailable',
 };
 
-/* ---------- Key finding (original design's three tiles) ---------- */
+/* ---------- Key finding ---------- */
 
 export type PerShareFinding = {
   insight: Insight;
+  shareBasis: string;
   change: DerivedFigure;
   perShare: { start: DerivedFigure; end: DerivedFigure };
   sol: { start: InputFigure; end: InputFigure };
@@ -105,7 +111,7 @@ export function perShareFinding(insights: Insight[], figures: FigureMap): PerSha
     const changes = citedFigures(insight, figures).flatMap((change) => {
       if (change.kind !== 'derived' || change.measure !== 'relative_difference') return [];
       const pair = growthEndpoints(change, byId);
-      return pair ? [{ change, start: pair.earlier.figure, end: pair.later.figure }] : [];
+      return pair ? [{ change, basis: pair.earlier.basis, start: pair.earlier.figure, end: pair.later.figure }] : [];
     });
     const growth = changes.find(({ start }) => start.measure === 'gross_sol_per_adjusted_share');
     if (!growth || growth.start.kind !== 'derived' || growth.end.kind !== 'derived') continue;
@@ -121,7 +127,7 @@ export function perShareFinding(insights: Insight[], figures: FigureMap): PerSha
     }
     const sol = series('sol_holdings');
     const shares = series('adjusted_common_shares');
-    if (sol && shares) return { insight, change: growth.change, perShare, sol, shares,
+    if (sol && shares) return { insight, shareBasis: growth.basis ?? 'issuer', change: growth.change, perShare, sol, shares,
       solChange: sol.change, sharesChange: shares.change };
   }
   return null;
@@ -129,6 +135,39 @@ export function perShareFinding(insights: Insight[], figures: FigureMap): PerSha
 
 /** Sign of a served decimal string: -1, 0 or 1. Reads the value; does no arithmetic. */
 export function sign(value: string): -1 | 0 | 1 {
-  if (/^-/.test(value)) return -1;
-  return /[1-9]/.test(value) ? 1 : 0;
+  if (!/[1-9]/.test(value)) return 0;
+  return value.startsWith('-') ? -1 : 1;
+}
+
+/** Keep direction and the share basis tied to the published operands. */
+export function findingTitle({ solChange, change }: PerShareFinding) {
+  const held = solChange && sign(solChange.value);
+  const perShare = sign(change.value);
+  const subject = held === undefined ? '' : held > 0 ? 'More SOL' : held < 0 ? 'Less SOL' : 'Same SOL balance';
+  const result = perShare < 0 ? 'less per share' : perShare > 0 ? 'more per share' : 'no change per share';
+  if (!subject) return perShare < 0 ? 'SOL per share fell.' : perShare > 0 ? 'SOL per share rose.' : 'SOL per share held steady.';
+  return subject + (held && perShare && held !== perShare ? ', but ' : ' and ') + result + '.';
+}
+
+/** Normalize units for the chart scale only. Text uses the published display value. */
+export function chartRatio(change?: Figure) {
+  if (!change) return 0;
+  return Number(change.value) / (change.unit === 'percent' ? 100 : 1);
+}
+
+export function findingExplanation(finding: PerShareFinding) {
+  const { solChange, sharesChange, change } = finding;
+  if (solChange && sharesChange && sign(change.value) < 0 && chartRatio(solChange) > 0
+    && chartRatio(sharesChange) > chartRatio(solChange)) return 'Shares grew faster than SOL holdings.';
+  return findingTitle(finding);
+}
+
+export function signedDisplay(figure: Figure): string {
+  return sign(figure.value) > 0 && !figure.display.startsWith('+') ? '+' + figure.display : figure.display;
+}
+
+/** A pass for one date does not establish that every row matched. */
+export function partialComparison(check: CheckResult): boolean {
+  return check.check === 'cross_source' && check.outcome === 'pass'
+    && check.evidence.comparisons.some((row) => row.outcome !== 'pass');
 }

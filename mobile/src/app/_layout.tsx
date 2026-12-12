@@ -37,23 +37,26 @@ function AppStack() {
   const { colors, scheme } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      {DEMO ? (
-        <T variant="caption" weight="semibold" color={colors.accentText}
-          style={{ textAlign: 'center', paddingVertical: 6, backgroundColor: colors.surface2 }}>
-          Demo · Recorded sources and sample market data
-        </T>
-      ) : null}
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="company/[id]" />
-        <Stack.Screen name="activity" />
-        <Stack.Screen name="settings" />
-        <Stack.Screen
-          name="evidence/[id]"
-          options={{ presentation: 'modal', contentStyle: { backgroundColor: colors.surface } }}
-        />
-      </Stack>
+      <View style={{ flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' }}>
+        <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+        {DEMO ? (
+          <T variant="caption" weight="semibold" color={colors.accentText}
+            style={{ textAlign: 'center', paddingVertical: 6, backgroundColor: colors.surface2 }}>
+            Demo · Recorded sources and sample market data
+          </T>
+        ) : null}
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="company/[id]" />
+          <Stack.Screen name="activity" />
+          <Stack.Screen name="market" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen
+            name="evidence/[id]"
+            options={{ presentation: 'modal', contentStyle: { backgroundColor: colors.surface } }}
+          />
+        </Stack>
+      </View>
     </View>
   );
 }

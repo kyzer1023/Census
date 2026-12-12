@@ -1,5 +1,5 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { useColorScheme } from 'react-native';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Platform, useColorScheme } from 'react-native';
 
 import { dark, light, type Colors } from './tokens';
 
@@ -17,7 +17,11 @@ const ThemeContext = createContext<ThemeValue | null>(null);
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
   const [appearance, setAppearance] = useState<Appearance>('system');
-  const scheme = appearance === 'system' ? (system === 'dark' ? 'dark' : 'light') : appearance;
+  // Expo exports light HTML. Match it during hydration, then apply the browser
+  // preference so existing surfaces update along with newly loaded content.
+  const [ready, setReady] = useState(Platform.OS !== 'web');
+  useEffect(() => setReady(true), []);
+  const scheme = appearance === 'system' ? (ready && system === 'dark' ? 'dark' : 'light') : appearance;
 
   const value = useMemo<ThemeValue>(
     () => ({ colors: scheme === 'dark' ? dark : light, scheme, appearance, setAppearance }),
