@@ -237,3 +237,16 @@ export interface CompanyListItem {
   insightCount: number;
   checkOutcomes: Record<CheckOutcome, number>;
 }
+
+export interface CompaniesResponse {
+  agentConfigured: boolean;
+  companies: CompanyListItem[];
+}
+
+export type InsightFeedItem = Pick<CompanyReportResponse,
+  "company" | "usingFixture" | "lastRunStatus" | "lastRunError" | "unavailableTools"> &
+  Pick<InsightReport, "reportId" | "generatedAt" | "figures" | "sources"> & { insight: Insight };
+
+export interface InsightsResponse {
+  items: InsightFeedItem[];
+}

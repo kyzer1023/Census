@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { RequestListener, ServerResponse } from "node:http";
 import type { CompanyDirectory } from "./companies/directory.ts";
 import { companyIdPattern } from "./companies/profiles.ts";
-import type { CompanyListItem } from "./report/types.ts";
+import type { CompaniesResponse, InsightsResponse } from "./report/types.ts";
 import { checkFigureIds, reachable } from "./report/figures.ts";
 import { withFreshness } from "./report/freshness.ts";
 import type { Runner } from "./runs/runner.ts";
@@ -121,16 +121,20 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
         const response = store.response(company);
         send(200, { ...response, report: response.report && withFreshness(response.report, now()) });
       } else if (directoryRoute) {
-        const listings: CompanyListItem[] = (await companies()).map(({ company, holdings }) => {
+        const evaluatedAt = now();
+        const listings = (await companies()).map(({ company, holdings }) => {
           const { lastRunAt, lastRunStatus, usingFixture, report } = store.response(company);
           const checkOutcomes = { pass: 0, flag: 0, fail: 0, unavailable: 0 };
-          for (const insight of report?.insights ?? []) {
-            for (const check of insight.checks) checkOutcomes[check.outcome]++;
+          for (const insight of report ? withFreshness(report, evaluatedAt).insights : []) {
+            for (const check of insight.checks) {
+              const outcome = check.check === "staleness" ? insight.freshness?.outcome ?? check.outcome : check.outcome;
+              checkOutcomes[outcome]++;
+            }
           }
           return { company, holdings, lastRunAt, lastRunStatus, usingFixture,
             generatedAt: report?.generatedAt ?? null, insightCount: report?.insights.length ?? 0, checkOutcomes };
         });
-        send(200, { agentConfigured: runner.configured, companies: listings });
+        send(200, { agentConfigured: runner.configured, companies: listings } satisfies CompaniesResponse);
       } else if (insightsRoute) {
         const listed = await companies();
         const evaluatedAt = now();
@@ -145,7 +149,7 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
               lastRunStatus, lastRunError, unavailableTools, insight, figures, sources };
           });
         });
-        send(200, { items });
+        send(200, { items } satisfies InsightsResponse);
       } else if (!staticDir || !await serveStatic(staticDir, pathname, head, response)) {
         notFound();
       }

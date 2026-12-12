@@ -72,6 +72,8 @@ test("serves the export's files, route fallbacks, and 404 page within the static
   const privateDir = join(root, "private");
   await Promise.all([
     mkdir(join(staticDir, "guide"), { recursive: true }),
+    mkdir(join(staticDir, "company"), { recursive: true }),
+    mkdir(join(staticDir, "evidence"), { recursive: true }),
     mkdir(join(staticDir, "api"), { recursive: true }),
     mkdir(privateDir),
   ]);
@@ -80,6 +82,8 @@ test("serves the export's files, route fallbacks, and 404 page within the static
     writeFile(join(staticDir, "about.html"), "<h1>About</h1>"),
     writeFile(join(staticDir, "route.html"), "<h1>Route</h1>"),
     writeFile(join(staticDir, "guide", "index.html"), "<h1>Guide</h1>"),
+    writeFile(join(staticDir, "company", "[id].html"), "<h1>Company</h1>"),
+    writeFile(join(staticDir, "evidence", "[id].html"), "<h1>Evidence</h1>"),
     writeFile(join(staticDir, "+not-found.html"), "<h1>Missing</h1>"),
     writeFile(join(staticDir, "style.css"), "body { color: black; }"),
     writeFile(join(staticDir, "health.html"), "<h1>Static health</h1>"),
@@ -95,11 +99,16 @@ test("serves the export's files, route fallbacks, and 404 page within the static
     ["/about?from=test", "<h1>About</h1>"],
     ["/route/", "<h1>Route</h1>"],
     ["/guide/", "<h1>Guide</h1>"],
+    ["/company/fwdi-us/", "<h1>Company</h1>"],
+    ["/evidence/dfdv?insight=insight-1", "<h1>Evidence</h1>"],
   ]) {
     const response = await fetch(url + path);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
     assert.equal(await response.text(), body);
+  }
+  for (const path of ["/company/missing.js", "/evidence/dfdv/other", "/api/companies/dfdv"]) {
+    assert.equal((await fetch(url + path)).status, 404);
   }
   const css = await fetch(url + "/style.css");
   assert.equal(css.headers.get("content-type"), "text/css; charset=utf-8");
@@ -211,9 +220,12 @@ test("all report routes recalculate current freshness and leave stored checks fr
       assert.deepEqual(insights.map(insight => insight.checks), fixture.insights.map(insight => insight.checks));
     }
   };
+  const flags = async () => (await body<DirectoryJson>(await fetch(url + "/api/companies"))).companies[0].checkOutcomes.flag;
   verify(await reports(), "pass");
+  assert.equal(await flags(), 0);
   now += 61 * 60_000;
   verify(await reports(), "flag");
+  assert.equal(await flags(), 2);
   assert.deepEqual(deps.store.response(fixture.company).report, fixture);
   assert.ok(fixture.insights.every(insight => insight.freshness === undefined));
 });

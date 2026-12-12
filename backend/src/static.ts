@@ -1,6 +1,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
+import { companyIdPattern } from "./companies/profiles.ts";
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -51,9 +52,12 @@ export async function serveStatic(
 
   const target = join(root, pathname);
   const htmlPathname = pathname.replace(/\/$/, "") + ".html";
+  // Expo's static export emits one template per dynamic route.
+  const route = /^\/(company|evidence)\/([^/]+)\/?$/.exec(pathname);
   const file = await staticFile(root, target)
     ?? (pathname === "/" ? undefined : await staticFile(root, join(root, htmlPathname)))
-    ?? await staticFile(root, join(target, "index.html"));
+    ?? await staticFile(root, join(target, "index.html"))
+    ?? (route && companyIdPattern.test(route[2]) ? await staticFile(root, join(root, route[1], "[id].html")) : undefined);
   const fallback = file ?? await staticFile(root, join(root, "+not-found.html"));
   if (!fallback) return false;
   const body = head ? undefined : await readFile(fallback.path);
