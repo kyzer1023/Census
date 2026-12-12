@@ -37,17 +37,21 @@ export function createDirectory(config: Config, services: Services) {
       const symbol = row.symbol.toUpperCase();
       const entityId = entityIds.get(symbol);
       const isDfdv = symbol === "DFDV.US" || symbol === "DFDV";
-      const profile = isDfdv ? dfdv : {
+      const market = symbol.split(".").at(1);
+      const listing = { listingSymbol: symbol, ...(market && { listingMarket: market }) };
+      const profile = isDfdv ? { ...dfdv, company: { ...dfdv.company, ...listing } } : {
         company: {
           id: holderId(row.symbol),
           name: row.name,
           ticker: symbol.split(".")[0],
+          ...listing,
           ...(entityId ? { coingeckoEntityId: entityId } : {}),
         },
       };
       if (!isDfdv && entries.has(profile.company.id)) continue;
       entries.set(profile.company.id, { profile, holdings: {
         status: "reported", value: String(row.holdings), fetchedAt: companies.fetchedAt, attribution: coinGeckoAttribution,
+        measuredAt: null, freshness: "unavailable",
       } });
     }
     return [...entries.values()];

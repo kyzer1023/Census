@@ -13,11 +13,12 @@ import { readFile } from "node:fs/promises";
 import { ScriptedModel } from "../src/agent/model.ts";
 import type { AgentModel } from "../src/agent/model.ts";
 import { createDirectory } from "../src/companies/directory.ts";
-import type { CompanyListItem, CompanyReportResponse, Figure, Insight } from "../src/report/types.ts";
+import type { CompanyListItem, CompanyReportResponse, Figure, Insight, SourceLink } from "../src/report/types.ts";
 import { isReport } from "../src/report/validate.ts";
 import { createStore } from "../src/runs/store.ts";
 import { createRunner } from "../src/runs/runner.ts";
 import { replayRecordings } from "../scripts/recordings.ts";
+import { benchmarkModel } from "../scripts/fixture.ts";
 import { createServices } from "../src/tools/services.ts";
 
 async function listen(t: TestContext, handler: RequestListener) {
@@ -52,7 +53,9 @@ async function readFixture() {
 const fixture = await readFixture();
 const body = async <T>(response: Response) => await response.json() as T;
 type DirectoryJson = { agentConfigured: boolean; companies: CompanyListItem[] };
-type FeedJson = { items: { company: { id: string }; insight: Insight; figures: Record<string, Figure> }[] };
+type FeedJson = { items: ({
+  company: { id: string }; reportId: string; insight: Insight; figures: Record<string, Figure>; sources: SourceLink[];
+} & Pick<CompanyReportResponse, "lastRunStatus" | "lastRunError" | "unavailableTools">)[] };
 const config = parseConfig({});
 async function dependencies(fetch: typeof globalThis.fetch, model?: AgentModel) {
   const services = createServices(config, { fetch, now: () => Date.parse(fixture.generatedAt) });
@@ -69,6 +72,8 @@ test("serves the export's files, route fallbacks, and 404 page within the static
   const privateDir = join(root, "private");
   await Promise.all([
     mkdir(join(staticDir, "guide"), { recursive: true }),
+    mkdir(join(staticDir, "company"), { recursive: true }),
+    mkdir(join(staticDir, "evidence"), { recursive: true }),
     mkdir(join(staticDir, "api"), { recursive: true }),
     mkdir(privateDir),
   ]);
@@ -77,6 +82,8 @@ test("serves the export's files, route fallbacks, and 404 page within the static
     writeFile(join(staticDir, "about.html"), "<h1>About</h1>"),
     writeFile(join(staticDir, "route.html"), "<h1>Route</h1>"),
     writeFile(join(staticDir, "guide", "index.html"), "<h1>Guide</h1>"),
+    writeFile(join(staticDir, "company", "[id].html"), "<h1>Company</h1>"),
+    writeFile(join(staticDir, "evidence", "[id].html"), "<h1>Evidence</h1>"),
     writeFile(join(staticDir, "+not-found.html"), "<h1>Missing</h1>"),
     writeFile(join(staticDir, "style.css"), "body { color: black; }"),
     writeFile(join(staticDir, "health.html"), "<h1>Static health</h1>"),
@@ -92,11 +99,16 @@ test("serves the export's files, route fallbacks, and 404 page within the static
     ["/about?from=test", "<h1>About</h1>"],
     ["/route/", "<h1>Route</h1>"],
     ["/guide/", "<h1>Guide</h1>"],
+    ["/company/fwdi-us/", "<h1>Company</h1>"],
+    ["/evidence/dfdv?insight=insight-1", "<h1>Evidence</h1>"],
   ]) {
     const response = await fetch(url + path);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
     assert.equal(await response.text(), body);
+  }
+  for (const path of ["/company/missing.js", "/evidence/dfdv/other", "/api/companies/dfdv"]) {
+    assert.equal((await fetch(url + path)).status, 404);
   }
   const css = await fetch(url + "/style.css");
   assert.equal(css.headers.get("content-type"), "text/css; charset=utf-8");
@@ -124,14 +136,15 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
     requests++;
     return replay(input, options);
   });
-  const { url } = await listen(t, createHandler(deps));
+  const { url } = await listen(t, createHandler({ ...deps, now: () => Date.parse(fixture.generatedAt) }));
   const health = await fetch(url + "/health");
   assert.deepEqual(await health.json(), { status: "ok" });
   const report = await body<CompanyReportResponse>(await fetch(url + "/api/reports/dfdv"));
   assert.equal(report.usingFixture, true);
   assert.equal(report.lastRunStatus, "never_run");
   assert.equal(report.lastRunAt, null);
-  assert.deepEqual(report.report, fixture);
+  assert.equal(report.report?.reportId, fixture.reportId);
+  assert.deepEqual(report.report?.figures, fixture.figures);
   assert.deepEqual(await (await fetch(url + "/api/companies/dfdv/report")).json(), report);
   assert.equal(requests, 0);
 
@@ -144,6 +157,13 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
   assert.equal(list.companies[0].insightCount, 4);
   assert.equal(list.companies.length, 24);
   assert.equal(list.companies.find(entry => entry.company.id === "upxi-us")?.company.coingeckoEntityId, "upexi");
+  const upexi = list.companies.find(entry => entry.company.id === "upxi-us")?.holdings;
+  assert.ok(upexi?.fetchedAt);
+  assert.equal(upexi.measuredAt, null);
+  assert.equal(upexi.freshness, "unavailable");
+  const numeric = list.companies.find(entry => entry.company.ticker === "3664");
+  assert.equal(numeric?.company.listingSymbol, "3664.T");
+  assert.equal(numeric?.company.listingMarket, "T");
   assert.equal(list.companies.find(entry => entry.company.id === "hsdt-us")?.company.coingeckoEntityId, "solana-company");
   const next = list.companies[1];
   assert.ok(next);
@@ -175,15 +195,72 @@ test("read-only routes support GET, HEAD and preflight and show the fixture with
   assert.equal((await fetch(url + "/admin/runs/dfdv", { method: "POST" })).status, 404);
 });
 
+test("all report routes recalculate current freshness and leave stored checks frozen", async (t) => {
+  let now = Date.parse(fixture.generatedAt);
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl));
+  const { url } = await listen(t, createHandler({ ...deps, now: () => now }));
+  const reports = async () => {
+    const [alias, company, feed] = await Promise.all([
+      fetch(url + "/api/reports/dfdv").then(body<CompanyReportResponse>),
+      fetch(url + "/api/companies/dfdv/report").then(body<CompanyReportResponse>),
+      fetch(url + "/api/insights").then(body<FeedJson>),
+    ]);
+    return [alias.report!.insights, company.report!.insights, feed.items.map(item => item.insight)];
+  };
+  const verify = (sets: Insight[][], expected: "pass" | "flag") => {
+    for (const insights of sets) {
+      assert.deepEqual(insights.map(insight => insight.freshness?.outcome), [undefined, undefined, expected, expected]);
+      const [price, onchain] = insights.slice(2);
+      assert.equal(price.freshness?.evaluatedAt, new Date(now).toISOString());
+      const quote = price.freshness.inputs.find(input => input.sourceKind === "coingecko_price");
+      assert.equal(quote?.status, expected === "pass" ? "fresh" : "stale");
+      assert.equal(quote?.limitMinutes, 60);
+      assert.equal(quote?.ageMinutes, (now - Date.parse("2026-12-10T19:33:49.000Z")) / 60_000);
+      assert.equal(onchain.freshness?.inputs[0].status, expected === "pass" ? "fresh" : "stale");
+      assert.deepEqual(insights.map(insight => insight.checks), fixture.insights.map(insight => insight.checks));
+    }
+  };
+  const flags = async () => (await body<DirectoryJson>(await fetch(url + "/api/companies"))).companies[0].checkOutcomes.flag;
+  verify(await reports(), "pass");
+  assert.equal(await flags(), 0);
+  now += 61 * 60_000;
+  verify(await reports(), "flag");
+  assert.equal(await flags(), 2);
+  assert.deepEqual(deps.store.response(fixture.company).report, fixture);
+  assert.ok(fixture.insights.every(insight => insight.freshness === undefined));
+});
+
+test("served freshness marks missing, invalid and future observation times unavailable", async (t) => {
+  const report = structuredClone(fixture);
+  const pool = report.insights.find(insight => insight.measure === "pool_validator_concentration")!;
+  const [missing, invalid, future] = pool.figureIds.map(id => report.figures[id]);
+  assert.ok(missing.kind === "input" && invalid.kind === "input" && future.kind === "input");
+  Reflect.deleteProperty(missing, "measuredAt");
+  invalid.measuredAt = "2026-02-30";
+  future.measuredAt = "2026-12-12T00:00:00.000Z";
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl));
+  const { url } = await listen(t, createHandler({
+    ...deps, store: await createStore(report), now: () => Date.parse(fixture.generatedAt),
+  }));
+  const served = await fetch(url + "/api/reports/dfdv").then(body<CompanyReportResponse>);
+  const freshness = served.report?.insights.find(insight => insight.id === pool.id)?.freshness;
+  assert.equal(freshness?.outcome, "unavailable");
+  assert.deepEqual(freshness.inputs.map(({ observedAt, ageMinutes, status }) => [observedAt, ageMinutes, status]),
+    [[null, null, "unavailable"], ["2026-02-30", null, "unavailable"], [future.measuredAt, null, "unavailable"]]);
+});
+
 test("the insights feed includes figures named by checks and the inputs to check calculations", async (t) => {
   const report = structuredClone(fixture);
   const [gross] = report.insights;
   const cross = gross.checks.find(check => check.check === "cross_source");
   assert.ok(cross);
-  const [comparison, checkOnly] = cross.evidence.comparisons;
+  const [comparison, , shares] = cross.evidence.comparisons;
   const { differenceFigureId: comparisonOnlyId } = comparison;
-  const { differenceFigureId: checkOnlyId, otherFigureId: inputOnlyId } = checkOnly;
-  assert.ok(comparisonOnlyId && checkOnlyId && inputOnlyId);
+  const checkOnlyId = shares.otherFigureId;
+  assert.ok(comparisonOnlyId && checkOnlyId);
+  const implied = report.figures[checkOnlyId];
+  assert.equal(implied.kind, "derived");
+  const inputOnlyId = implied.inputs[0].figureId;
   cross.figureIds = [checkOnlyId];
   cross.evidence.comparisons = [comparison];
   assert.ok(isReport(report));
@@ -194,9 +271,56 @@ test("the insights feed includes figures named by checks and the inputs to check
   assert.equal(response.status, 200);
   const feed = await body<FeedJson>(response);
   const evidence = feed.items[0].figures;
+  assert.ok(report.sources.length > gross.sourceIds.length);
+  for (const item of feed.items) {
+    assert.deepEqual(item.sources, report.sources.filter(source => item.insight.sourceIds.includes(source.id)));
+  }
   for (const id of [comparisonOnlyId, checkOnlyId, inputOnlyId]) {
     assert.deepEqual(evidence[id], report.figures[id], "missing figure " + id);
   }
+});
+
+test("the insights feed exposes tool outages and failed refreshes on the retained report", async (t) => {
+  let modelAvailable = true;
+  const script = benchmarkModel(config.stakePoolAddress);
+  const model: AgentModel = { identity: script.identity, async next(conversation) {
+    if (!modelAvailable) throw new Error("Model outage");
+    return script.next(conversation);
+  } };
+  const replay = replayRecordings(config.solanaRpcUrl);
+  const deps = await dependencies((input, init) => String(input) === config.solanaRpcUrl
+    ? Promise.reject(new TypeError("RPC outage")) : replay(input, init), model);
+  const { url } = await listen(t, createHandler(deps));
+  const run = async () => {
+    const started = await deps.runner.run("dfdv", "on_demand");
+    assert.equal(started.status, "accepted");
+    return started.finished;
+  };
+  const readFeed = async () => {
+    const response = await fetch(url + "/api/insights");
+    assert.equal(response.status, 200);
+    const { items } = await body<FeedJson>(response);
+    assert.equal(items.length, 3);
+    return items[0];
+  };
+  const completed = await run();
+  assert.equal(completed.lastRunStatus, "completed");
+  const first = await readFeed();
+  assert.equal(first.lastRunStatus, "completed");
+  assert.equal(first.lastRunError, null);
+  assert.deepEqual(first.unavailableTools, completed.unavailableTools);
+  assert.deepEqual(first.unavailableTools.map(({ tool, error }) => [tool, error.code]), [["solana_stake_pool", "network_error"]]);
+
+  modelAvailable = false;
+  const failed = await run();
+  assert.equal(failed.lastRunStatus, "failed");
+  const retained = await readFeed();
+  assert.equal(retained.reportId, first.reportId);
+  assert.equal(retained.insight.claim, first.insight.claim);
+  assert.equal(retained.lastRunStatus, "failed");
+  assert.deepEqual(retained.lastRunError, failed.lastRunError);
+  assert.equal(retained.lastRunError?.code, "llm_error");
+  assert.deepEqual(retained.unavailableTools, []);
 });
 
 test("admin trigger requires a token, gives no CORS and locks the company until completion", async (t) => {
@@ -236,11 +360,17 @@ test("a SOL holder keeps its report and route when the CoinGecko entity list rec
   let clock = fixtureTime;
   let entitiesOnline = false;
   let holdingsOnline = true;
-  const script = new ScriptedModel(i => {
+  const source = "https://www.sec.gov/Archives/edgar/data/123/000000012326000012/sample.htm";
+  const passage = "On September 30, 2026 the company held 200 SOL.";
+  const script = new ScriptedModel((i, previous) => {
     if (i === 0) return [{ name: "coingecko_treasury", arguments: { entityId: "new-treasury" } }];
-    if (i === 1) return [{ name: "coingecko_sol_price", arguments: {} }];
+    if (i === 1) return [{ name: "sec_fetch_document", arguments: { url: source } }];
+    if (i === 2) return [{ name: "sec_extract_figure", arguments: {
+      documentId: (previous[1] as { data: { documentId: string } }).data.documentId, label: "SOL holdings",
+      measure: "sol_holdings", unit: "SOL", value: "200", asOf: "2026-09-30", passage,
+    } }];
     return [{ name: "submit_report", arguments: { insights: [
-      { claim: "The SOL quote was {f1}.", measure: "sol_usd_price", figureIds: ["f1"], period: { kind: "current" } },
+      { claim: "The company held {f1}.", measure: "sol_holdings", figureIds: ["f1"], period: { kind: "current" } },
     ] } }];
   });
   const services = createServices(config, { now: () => clock, fetch: async input => {
@@ -252,8 +382,10 @@ test("a SOL holder keeps its report and route when the CoinGecko entity list rec
       case "/api/v3/companies/public_treasury/solana":
         return holdingsOnline ? Response.json({ companies: [{ name: "New Treasury", symbol: "NEW.V", total_holdings: 200 }] })
           : new Response(null, { status: 503 });
-      case "/api/v3/simple/price":
-        return Response.json({ solana: { usd: 60, last_updated_at: fixtureTime / 1000 } });
+      case "/files/company_tickers.json":
+        return Response.json({ 0: { cik_str: 123, ticker: "NEW", title: "New Treasury" } });
+      case new URL(source).pathname: return new Response(passage);
+      case "/submissions/CIK0000000123.json": return new Response(null, { status: 503 });
       default:
         assert.fail("Unexpected upstream route " + pathname);
     }
@@ -275,7 +407,7 @@ test("a SOL holder keeps its report and route when the CoinGecko entity list rec
   assert.equal(result.lastRunStatus, "completed");
   assert.deepEqual(result.unavailableTools, []);
   assert.deepEqual(result.report?.toolCalls.map(call => [call.function, call.status]),
-    [["coingecko_treasury", "invalid"], ["coingecko_sol_price", "ok"]]);
+    [["coingecko_treasury", "invalid"], ["sec_fetch_document", "ok"], ["sec_extract_figure", "ok"]]);
   assert.equal((await body<CompanyReportResponse>(await fetch(reportUrl))).lastRunStatus, "completed");
 
   entitiesOnline = true;

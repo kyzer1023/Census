@@ -10,7 +10,7 @@ export const measures = [
   "sol_usd_price", "gross_treasury_usd", "pool_total_sol", "pool_validator_concentration",
   "pool_validator_count", "relative_difference", "other",
 ] as const;
-export const units = ["SOL", "shares", "USD", "USD_per_SOL", "SOL_per_share", "fraction", "percent", "count"] as const;
+export const units = ["SOL", "shares", "USD", "USD_per_SOL", "SOL_per_share", "fraction", "percent", "count", "index"] as const;
 export type MeasureId = typeof measures[number];
 export type Unit = typeof units[number];
 export type ToolId = "sec_filing" | "coingecko_treasury" | "coingecko_price" | "solana_stake_pool" | "calculation";
@@ -22,6 +22,8 @@ export interface CompanyRef {
   id: string;
   name: string;
   ticker: string;
+  listingSymbol?: string;
+  listingMarket?: string;
   secCik?: string;
   coingeckoEntityId?: string;
 }
@@ -49,12 +51,14 @@ interface FigureBase {
 
 export interface InputFigure extends FigureBase {
   kind: "input";
-  /** When the figure was measured. */
-  measuredAt: IsoDate | IsoDateTime;
-  /** When EDGAR published the filing or Census fetched the record. */
+  /** Null for provider observations without an established effective date. */
+  measuredAt: IsoDate | IsoDateTime | null;
+  /** Issuer publication, if known. */
   publishedAt: IsoDate | IsoDateTime | null;
+  retrievedAt: IsoDateTime;
   sourceKind: "filing" | "coingecko_treasury" | "coingecko_price" | "onchain";
-  source: { sourceId: string; url: string; passage?: string; datePassage?: string; recordDate?: IsoDate };
+  source: { sourceId: string; url: string; passage?: string; datePassage?: string; recordDate?: IsoDate;
+    disclosureUrl?: string; evidenceUrl?: string };
   attribution?: { text: string; url: string };
   reportedBy?: string;
   scope?: "pool_wide";
@@ -62,6 +66,7 @@ export interface InputFigure extends FigureBase {
 
 export interface DerivedFigure extends FigureBase {
   kind: "derived";
+  retrievedAt?: IsoDateTime;
   /** Expression evaluated with the named figure inputs. */
   formula: string;
   inputs: { name: string; figureId: FigureId }[];
@@ -83,20 +88,54 @@ export interface CrossSourceComparison {
   differenceFigureId?: FigureId;
   filingDate: IsoDate;
   otherDate?: IsoDate;
+  recordDate?: IsoDate;
+  recordGapDays?: number;
+  basis: "exact_date" | "carried_forward" | "none";
+  gapDays?: number;
+  match?: "exact" | "within_tolerance" | "beyond_tolerance";
+  disclosureUrl?: string;
+  reason?: "earlier_record_only" | "no_record" | "conflicting_records" | "unknown_denominator" |
+    "zero_reference" | "tool_outage" | "unknown_measurement_date";
   outcome: CheckOutcome;
 }
 export interface StalenessInput {
   figureId: FigureId;
-  measuredAt: IsoDate | IsoDateTime;
+  supersededBy?: FigureId;
+  measuredAt: IsoDate | IsoDateTime | null;
+  retrievedAt: IsoDateTime;
   publishedAt: IsoDate | IsoDateTime | null;
   limitMinutes: number | null;
+  ageMinutes: number | null;
   matches: boolean;
+}
+export interface Freshness {
+  evaluatedAt: IsoDateTime;
+  outcome: "pass" | "flag" | "unavailable";
+  inputs: {
+    figureId: FigureId;
+    sourceKind: InputFigure["sourceKind"];
+    observedAt: IsoDate | IsoDateTime | null;
+    ageMinutes: number | null;
+    limitMinutes: number;
+    status: "fresh" | "stale" | "unavailable" | "superseded";
+  }[];
 }
 export interface PoolIdentity {
   poolAddress: string;
   mint: string;
   expectedMint: string;
   epoch: number;
+  lastUpdateEpoch: number;
+  currentEpoch: number | null;
+  epochStatus: "current" | "lagging" | "unavailable";
+  epochInfoSlot?: number | null;
+  slot: number;
+  programId: string;
+  validatorList: string;
+  reserveStake: string;
+  validatorStakeLamports: string;
+  validatorStakes?: { voteAccount: string; activeLamports: string; transientLamports: string; status: number }[];
+  reserveLamports: number;
   readAt: IsoDateTime;
 }
 
@@ -116,11 +155,12 @@ export interface Insight extends InsightDraft {
   reportedBy?: string;
   checks: CheckResult[];
   sourceIds: string[];
+  freshness?: Freshness;
 }
 
 export interface DroppedInsight {
   claim: string;
-  reason: "unbacked_figure" | "unbacked_number" | "no_figures" | "check_failed" | "tool_unavailable" | "invalid";
+  reason: "unbacked_figure" | "unbacked_number" | "no_figures" | "check_failed" | "tool_unavailable" | "invalid" | "duplicate";
   detail: string;
   checks?: CheckResult[];
 }
@@ -131,7 +171,7 @@ export interface ToolCallRecord {
   tool: ToolId;
   initiator: "agent" | "runtime";
   arguments: Record<string, unknown>;
-  status: "ok" | "unavailable" | "invalid";
+  status: "ok" | "unavailable" | "unsupported" | "invalid";
   startedAt: IsoDateTime;
   finishedAt: IsoDateTime;
   figureIds: FigureId[];
@@ -183,6 +223,8 @@ export interface ReportedHoldings {
   status: "reported";
   value: string;
   fetchedAt: IsoDateTime;
+  measuredAt: IsoDate | null;
+  freshness: "unavailable";
   attribution: { text: string; url: string };
 }
 export interface CompanyListItem {
@@ -194,4 +236,17 @@ export interface CompanyListItem {
   generatedAt: IsoDateTime | null;
   insightCount: number;
   checkOutcomes: Record<CheckOutcome, number>;
+}
+
+export interface CompaniesResponse {
+  agentConfigured: boolean;
+  companies: CompanyListItem[];
+}
+
+export type InsightFeedItem = Pick<CompanyReportResponse,
+  "company" | "usingFixture" | "lastRunStatus" | "lastRunError" | "unavailableTools"> &
+  Pick<InsightReport, "reportId" | "generatedAt" | "figures" | "sources"> & { insight: Insight };
+
+export interface InsightsResponse {
+  items: InsightFeedItem[];
 }

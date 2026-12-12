@@ -11,6 +11,23 @@ export const accessionPattern = /^(?:\d{18}|\d{10}-\d{2}-\d{6})$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 export const dateKey = (value: string) => value.slice(0, 10);
 
+interface SecRegistrant { cik: string; ticker: string; name: string }
+
+function issuerName(name: string) {
+  return name.normalize("NFKC").toLowerCase().replace(/\s*\(formerly [^()]+\)\s*$/, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    .replace(/\s+(?:inc|incorporated|corp|corporation|co|company|ltd|limited|plc)$/, "");
+}
+
+export function findRegistrant(registrants: SecRegistrant[], company: { name: string; ticker: string }) {
+  const name = issuerName(company.name);
+  const candidates = registrants.filter(row => name && issuerName(row.name) === name);
+  const tickerMatches = candidates.filter(row => row.ticker === company.ticker.toUpperCase());
+  const matches = tickerMatches.length ? tickerMatches : candidates;
+  const first = matches[0];
+  return first && matches.every(row => row.cik === first.cik) ? first : undefined;
+}
+
 export function isDate(value: unknown): value is string {
   if (typeof value !== "string" || !datePattern.test(value)) return false;
   const date = new Date(value);
@@ -60,6 +77,7 @@ export interface SecDocument {
   title: string;
   filingDate: string | null;
   text: string;
+  tables: string[][];
 }
 
 export function findPassages(text: string, query: string, maxResults: number) {
@@ -97,11 +115,12 @@ export function createSec(userAgent: string, deps: LiveDependencies) {
   const tickers = cachedReader((_key: void) => readLive(async (signal) => {
     const payload = await json("https://www.sec.gov/files/company_tickers.json", signal);
     if (!isRecord(payload)) throw new SourceError("invalid_response");
-    const entries = Object.values(payload).flatMap((row) =>
-      isRecord(row) && typeof row.ticker === "string" && cikPattern.test(String(row.cik_str))
-        ? [[row.ticker.toUpperCase(), String(row.cik_str)] as const] : [],
-    );
-    return new Map(entries);
+    const entries: SecRegistrant[] = Object.values(payload).flatMap(row =>
+      isRecord(row) && typeof row.ticker === "string" && typeof row.title === "string" &&
+        cikPattern.test(String(row.cik_str)) && Number(row.cik_str) > 0
+        ? [{ cik: String(Number(row.cik_str)), ticker: row.ticker.toUpperCase(), name: row.title }] : []);
+    if (!entries.length) throw new SourceError("invalid_response");
+    return entries;
   }, deps), deps.now, 86_400_000);
 
   const filings = cachedReader((cik: string) => readLive(async (signal) => {
@@ -175,7 +194,9 @@ export function createSec(userAgent: string, deps: LiveDependencies) {
       ? responseFilings.data.find((row) => row.accession.replaceAll("-", "") === accession)?.filingDate ?? null : null;
     const title = documentText(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").slice(0, 200) || parsed.file;
     const documentId = "edgar-" + createHash("sha256").update(parsed.url).digest("hex").slice(0, 24);
-    return { documentId, url: parsed.url, cik: parsed.cik, accession, title, filingDate, text };
+    const tables = [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(([, table]) =>
+      [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(([, row]) => documentText(row)));
+    return { documentId, url: parsed.url, cik: parsed.cik, accession, title, filingDate, text, tables };
   }, deps), deps.now, 3_600_000);
   return { tickers, filings, documents, document };
 }

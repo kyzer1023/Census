@@ -13,10 +13,11 @@ const start = "2026-08-12";
 const end = "2026-09-30";
 const latest = "2026-12-04";
 const shares = "The August 12 and September 30, 2026 calculations use approximately 32.8 million and 40.3 million adjusted shares, respectively.";
-const holding = "Total SOL and SOL equivalents increased to 2,549,137 at September 30, up approximately 10% from the August 12 earnings update.";
+const holding = "Total SOL and SOL equivalents increased to 2,549,137 at September 30";
 const net = "The constant-price comparison uses SOL at $117.99 on both dates and deducts both the April 2030 and July 2030 convertible notes at outstanding principal. This produces approximately 22.8% SPS growth.";
 const startHoldings = "August 12, 2026 (Q2’26 Update) 2,311,523 +13%";
-const latestHoldings = "November 27, 2026 December 4, 2026 % Change SOL and SOL equivalents 2,628,799 2,633,717 NM";
+const latestHoldings = "SOL and SOL equivalents 2,628,799 2,633,717 NM";
+const latestDates = "November 27, 2026 December 4, 2026 % Change";
 const endDate = "increasing over 300% from August 12 through September 30, 2026.";
 
 const call = (name: string, args: Record<string, unknown>) => ({ name, arguments: args });
@@ -37,7 +38,9 @@ function figure(previous: unknown[], index: number, position = 0): string {
 const history = { kind: "historical", dates: [start, end] };
 const current = { kind: "current" };
 
-export function benchmarkModel(poolAddress: string) {
+type ReplayOptions = { includeProviderObservation?: boolean };
+
+export function benchmarkModel(poolAddress: string, options: ReplayOptions = {}) {
   return new ScriptedModel((i, prior) => {
     const f = (turn: number, position?: number) => figure(prior, turn, position);
     const extract = (doc: number, label: string, measure: MeasureId, unit: Unit, value: string,
@@ -57,7 +60,7 @@ export function benchmarkModel(poolAddress: string) {
       extract(1, "September adjusted common shares", "adjusted_common_shares", "shares", "40300000", end, shares),
       extract(1, "DFDV's reported net SPS change at a constant SOL price", "net_sol_per_share_constant_price",
         "percent", "22.8", end, net, shares),
-      extract(2, "Latest disclosed SOL and equivalents", "sol_holdings", "SOL", "2633717", latest, latestHoldings),
+      extract(2, "Latest disclosed SOL and equivalents", "sol_holdings", "SOL", "2633717", latest, latestHoldings, latestDates),
       call("coingecko_sol_price", {}),
       call("solana_stake_pool", { poolAddress }),
     ];
@@ -69,12 +72,18 @@ export function benchmarkModel(poolAddress: string) {
       calculate("Estimated gross treasury USD", "gross_treasury_usd", "USD",
         "sol * quote", { sol: f(8), quote: f(9) }),
     ];
-    if (i === 14) return [calculate("Gross SOL per adjusted share change", "relative_difference", "fraction",
-      "(end - start) / start", { start: f(11), end: f(12) })];
-    const gross = f(11) && f(12) && f(14) ? [{
+    if (i === 14) return [
+      calculate("Gross SOL per adjusted share change", "relative_difference", "fraction",
+        "(end - start) / start", { start: f(11), end: f(12) }),
+      calculate("SOL holdings growth", "relative_difference", "fraction", "(end - start) / start", { start: f(3), end: f(4) }),
+      calculate("Adjusted common share growth", "relative_difference", "fraction", "(end - start) / start", { start: f(5), end: f(6) }),
+      ...(options.includeProviderObservation ? [call("coingecko_treasury", { entityId: "defi-dev" })] : []),
+    ];
+    const gross = f(11) && f(12) && f(14) && f(15) && f(16) ? [{
       claim: "DFDV's gross SOL per adjusted share moved from {" + f(11) + "} to {" + f(12) + "}, a change of {" + f(14) +
-        "}, as adjusted shares grew faster than the SOL treasury.",
-      figureIds: [f(3), f(4), f(5), f(6), f(11), f(12), f(14)], measure: "gross_sol_per_adjusted_share", period: history,
+        "}, as SOL holdings grew {" + f(15) + "} and adjusted common shares grew {" + f(16) + "}.",
+      figureIds: [f(3), f(4), f(5), f(6), f(11), f(12), f(14), f(15), f(16)],
+      measure: "gross_sol_per_adjusted_share", period: history,
     }] : [];
     const companyReported = f(7) ? [{
       claim: "DFDV reported that net SOL per share at a constant SOL price rose {" + f(7) + "}.",
@@ -86,15 +95,21 @@ export function benchmarkModel(poolAddress: string) {
       figureIds: f(13) ? [f(13)] : [], measure: "gross_treasury_usd", period: current,
     };
     const pool = {
-      claim: f(10, 2) ? "The top validator accounted for {" + f(10, 2) + "} of stake across the dfdvSOL pool."
+      claim: f(10, 2) ? "Across the dfdvSOL pool, the top validator accounted for {" + f(10, 2) +
+        "} of stake, the top-five validator share was {" + f(10, 3) + "}, and HHI was {" + f(10, 4) + "}, the maximum possible concentration."
         : "The largest validator's share measures concentration across the dfdvSOL pool.",
       figureIds: [f(10, 2), f(10, 3), f(10, 4)].filter(Boolean), measure: "pool_validator_concentration", period: current,
     };
-    return [call("submit_report", { insights: [...gross, ...companyReported, dollars, pool] })];
+    const providerShare = options.includeProviderObservation && f(17, 1);
+    const provider = providerShare ? [{
+      claim: "CoinGecko reports {" + providerShare + "} SOL per share with an unconfirmed effective date and share denominator.",
+      figureIds: [providerShare], measure: "coingecko_sol_per_share", period: current,
+    }] : [];
+    return [call("submit_report", { insights: [...gross, ...companyReported, dollars, pool, ...provider] })];
   });
 }
 
-export async function generateFixture(fetchOverride?: typeof fetch) {
+export async function generateFixture(fetchOverride?: typeof fetch, options: ReplayOptions = {}) {
   const metadata: unknown = JSON.parse(readFileSync(new URL("capture.json", recordedDir), "utf8"));
   if (!isRecord(metadata) || typeof metadata.capturedAt !== "string" || typeof metadata.poolAddress !== "string") {
     throw new Error("The fixture capture metadata is invalid.");
@@ -103,7 +118,7 @@ export async function generateFixture(fetchOverride?: typeof fetch) {
   const config = parseConfig({ DFDVSOL_STAKE_POOL_ADDRESS: metadata.poolAddress });
   const services = createServices(config, { now: () => clock, fetch: fetchOverride ?? replayRecordings(config.solanaRpcUrl) });
   const result = await runAgent({
-    services, config, model: benchmarkModel(config.stakePoolAddress), profile: dfdvProfile(config),
+    services, config, model: benchmarkModel(config.stakePoolAddress, options), profile: dfdvProfile(config),
     trigger: "fixture", id: "fixture-" + metadata.capturedAt.slice(0, 10),
   });
   if (result.status !== "completed") throw new Error("The DFDV fixture failed with " + result.error.code + ".");

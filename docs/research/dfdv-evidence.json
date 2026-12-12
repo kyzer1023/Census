@@ -427,7 +427,7 @@
   },
   "manualVerificationHandoff": {
     "registryPath": "backend/src/verify/manual-verifications.ts",
-    "status": "ready_for_backend_owner_review",
+    "status": "integrated",
     "passages": {
       "august_holdings": {"sourceId":"dfdv-q2-results","locator":"Shareholder Letter Highlights","text":"Total SOL and SOL equivalents of 2,311,523 as of August 12, 2026"},
       "september_holdings": {"sourceId":"dfdv-q3-results","locator":"Shareholder Letter Highlights, quarter-end SOL bullet","text":"Total SOL and SOL equivalents increased to 2,549,137 at September 30"},
@@ -438,11 +438,11 @@
       "net_sps_claim": {"sourceId":"dfdv-q3-letter","locator":"p. 14, constant-price result, with methodology on pp. 14–15","text":"approximately 22.8% SPS growth"}
     },
     "records": [
-      {"metricId":"treasury_aug","companyId":"dfdv","measure":"sol_holdings","unit":"SOL","measuredAt":"2026-08-12","value":"2311523","verifiedAt":"2026-12-11","passageId":"august_holdings","note":"Issuer-reported SOL and equivalents to whole units. Verification covers the dated filer disclosure."},
-      {"metricId":"treasury_sep","companyId":"dfdv","measure":"sol_holdings","unit":"SOL","measuredAt":"2026-09-30","value":"2549137","verifiedAt":"2026-12-11","passageId":"september_holdings","datePassageId":"september_holdings_date","note":"Issuer-reported quarter-end SOL and equivalents to whole units. Verification covers the dated filer disclosure."},
-      {"metricId":"adjusted_shares_aug","companyId":"dfdv","measure":"adjusted_common_shares","unit":"shares","measuredAt":"2026-08-12","value":"32800000","verifiedAt":"2026-12-11","passageId":"adjusted_shares","datePassageId":"august_letter_date","note":"Issuer-reported approximately 32.8 million on the Q3 adjusted basis, at 0.1 million share precision. Exact count is unavailable."},
-      {"metricId":"adjusted_shares_sep","companyId":"dfdv","measure":"adjusted_common_shares","unit":"shares","measuredAt":"2026-09-30","value":"40300000","verifiedAt":"2026-12-11","passageId":"adjusted_shares","datePassageId":"september_letter_date","note":"Issuer-reported approximately 40.3 million on the Q3 adjusted basis, at 0.1 million share precision. Exact count is unavailable."},
-      {"metricId":"net_sps_growth_reported","companyId":"dfdv","measure":"net_sol_per_share_constant_price","unit":"percent","measuredAt":"2026-09-30","value":"22.8","verifiedAt":"2026-12-11","passageId":"net_sps_claim","datePassageId":"september_letter_date","note":"DFDV's approximate 22.8% growth from August 12 to September 30. Claim and $117.99 constant-price methodology verified against the filing. Historical net endpoints and independent reproduction remain unavailable."}
+      {"metricId":"treasury_aug","companyId":"dfdv","measure":"sol_holdings","unit":"SOL","measuredAt":"2026-08-12","value":"2311523","verifiedAt":"2026-12-12","passageId":"august_holdings","note":"Issuer-reported SOL and equivalents to whole units. Verification covers the dated filer disclosure."},
+      {"metricId":"treasury_sep","companyId":"dfdv","measure":"sol_holdings","unit":"SOL","measuredAt":"2026-09-30","value":"2549137","verifiedAt":"2026-12-12","passageId":"september_holdings","datePassageId":"september_holdings_date","note":"Issuer-reported quarter-end SOL and equivalents to whole units. Verification covers the dated filer disclosure."},
+      {"metricId":"adjusted_shares_aug","companyId":"dfdv","measure":"adjusted_common_shares","unit":"shares","measuredAt":"2026-08-12","value":"32800000","verifiedAt":"2026-12-12","passageId":"adjusted_shares","datePassageId":"august_letter_date","note":"Issuer-reported approximately 32.8 million on the Q3 adjusted basis, at 0.1 million share precision. Exact count is unavailable."},
+      {"metricId":"adjusted_shares_sep","companyId":"dfdv","measure":"adjusted_common_shares","unit":"shares","measuredAt":"2026-09-30","value":"40300000","verifiedAt":"2026-12-12","passageId":"adjusted_shares","datePassageId":"september_letter_date","note":"Issuer-reported approximately 40.3 million on the Q3 adjusted basis, at 0.1 million share precision. Exact count is unavailable."},
+      {"metricId":"net_sps_growth_reported","companyId":"dfdv","measure":"net_sol_per_share_constant_price","unit":"percent","measuredAt":"2026-09-30","value":"22.8","verifiedAt":"2026-12-12","passageId":"net_sps_claim","datePassageId":"september_letter_date","note":"DFDV's approximate 22.8% growth from August 12 to September 30. Claim and $117.99 constant-price methodology verified against the filing. Historical net endpoints and independent reproduction remain unavailable."}
     ]
   },
   "evidenceGaps": [

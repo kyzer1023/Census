@@ -12,6 +12,14 @@ const stakeProgramId = "Stake11111111111111111111111111111111111111";
 const lamportsPerSol = 1_000_000_000;
 const explorer = "https://solana.fm/address/";
 
+class RpcError extends SourceError {
+  readonly rpcCode: unknown;
+  constructor(rpcCode: unknown) {
+    super(rpcCode === 429 ? "rate_limited" : "http_error");
+    this.rpcCode = rpcCode;
+  }
+}
+
 function accountBytes(account: unknown, programId: string): Buffer {
   if (!isRecord(account) || account.owner !== programId || !Array.isArray(account.data)) {
     throw new SourceError("invalid_response");
@@ -56,33 +64,40 @@ function decodeValidators(bytes: Buffer) {
 
   return Array.from({ length: count }, (_, index) => {
     const offset = 9 + index * 73;
+    const activeLamports = bytes.readBigUInt64LE(offset);
+    const transientLamports = bytes.readBigUInt64LE(offset + 8);
     return {
       voteAccount: encodePublicKey(bytes.subarray(offset + 41, offset + 73)),
-      lamports: bytes.readBigUInt64LE(offset) + bytes.readBigUInt64LE(offset + 8),
-      active: bytes[offset + 40] === 0,
+      activeLamports,
+      transientLamports,
+      lamports: activeLamports + transientLamports,
+      status: bytes[offset + 40],
     };
   });
 }
 
-export function readStakePool(
+export async function readStakePool(
   { solanaRpcUrl, stakePoolAddress }: Pick<Config, "solanaRpcUrl" | "stakePoolAddress">,
   deps: LiveDependencies,
 ) {
-  return readLive(async (signal) => {
-    const rpc = async (method: string, params: unknown[]) => {
-      const payload = await fetchJson(deps.fetch, solanaRpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        signal,
-      });
-      if (!isRecord(payload) || payload.jsonrpc !== "2.0" || payload.id !== 1) {
-        throw new SourceError("invalid_response");
-      }
-      if (isRecord(payload.error)) {
-        throw new SourceError(payload.error.code === 429 ? "rate_limited" : "http_error");
-      }
-      const result = payload.result;
+  const rpc = async (method: string, params: unknown[], signal: AbortSignal) => {
+    const payload = await fetchJson(deps.fetch, solanaRpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal,
+    });
+    if (!isRecord(payload) || payload.jsonrpc !== "2.0" || payload.id !== 1) {
+      throw new SourceError("invalid_response");
+    }
+    if (isRecord(payload.error)) {
+      throw new RpcError(payload.error.code);
+    }
+    return payload.result;
+  };
+  const reading = await readLive(async (signal) => {
+    const accountRead = async (method: string, params: unknown[]) => {
+      const result = await rpc(method, params, signal);
       const slot = isRecord(result) && isRecord(result.context) ? result.context.slot : undefined;
       if (!isRecord(result) || typeof slot !== "number" || !Number.isSafeInteger(slot) || slot < 0) {
         throw new SourceError("invalid_response");
@@ -91,15 +106,15 @@ export function readStakePool(
     };
 
     const options = { encoding: "base64", commitment: "finalized" };
-    const firstRead = await rpc("getAccountInfo", [stakePoolAddress, options]);
+    const firstRead = await accountRead("getAccountInfo", [stakePoolAddress, options]);
     const { validatorListAddress, reserveStakeAddress } = decodePool(firstRead.value);
 
     // Read the pool again so the balances and validator list come from one RPC slot.
-    const accounts = await rpc("getMultipleAccounts", [
+    const accounts = await accountRead("getMultipleAccounts", [
       [stakePoolAddress, validatorListAddress, reserveStakeAddress],
       { ...options, minContextSlot: firstRead.slot },
     ]);
-    if (!Array.isArray(accounts.value) || accounts.value.length !== 3) {
+    if (accounts.slot < firstRead.slot || !Array.isArray(accounts.value) || accounts.value.length !== 3) {
       throw new SourceError("invalid_response");
     }
     const [poolAccount, listAccount, reserveAccount] = accounts.value;
@@ -108,7 +123,7 @@ export function readStakePool(
       throw new SourceError("invalid_response");
     }
     if (!isRecord(reserveAccount) || reserveAccount.owner !== stakeProgramId
-      || typeof reserveAccount.lamports !== "number" || !Number.isInteger(reserveAccount.lamports)
+      || typeof reserveAccount.lamports !== "number" || !Number.isSafeInteger(reserveAccount.lamports)
       || reserveAccount.lamports < 0) {
       throw new SourceError("invalid_response");
     }
@@ -124,15 +139,22 @@ export function readStakePool(
       poolAddress: stakePoolAddress,
       poolMint: pool.poolMint,
       validatorListAddress,
+      reserveStakeAddress,
       programId: pool.programId,
       lastUpdateEpoch: pool.lastUpdateEpoch,
+      slot: accounts.slot,
       totalPoolSol: Number(pool.totalLamports) / lamportsPerSol,
       poolTokenSupply: Number(pool.tokenSupply) / lamportsPerSol,
       solPerPoolToken: Number(pool.totalLamports) / Number(pool.tokenSupply),
       validatorStakeSol: Number(totalStake) / lamportsPerSol,
+      validatorStakeLamports: totalStake.toString(),
       reserveSol: reserveAccount.lamports / lamportsPerSol,
+      reserveLamports: reserveAccount.lamports,
       validatorCount: ranked.length,
-      activeValidatorCount: ranked.filter(({ active, lamports }) => active && lamports > 0n).length,
+      activeValidatorCount: ranked.filter(({ status, lamports }) => status === 0 && lamports > 0n).length,
+      validatorStakes: ranked.map(({ voteAccount, activeLamports, transientLamports, status }) => ({
+        voteAccount, activeLamports: activeLamports.toString(), transientLamports: transientLamports.toString(), status,
+      })),
       concentration: {
         topValidatorShare: stakeShare(ranked[0].lamports),
         top5Share: stakeShare(top5Stake),
@@ -151,4 +173,33 @@ export function readStakePool(
       },
     };
   }, deps);
+  if (reading.status !== "ok") return reading;
+
+  const { slot, lastUpdateEpoch } = reading.data;
+  const epochInfo = await readLive(async (signal) => {
+    let minimum = slot;
+    let result: unknown;
+    try {
+      result = await rpc("getEpochInfo", [{ commitment: "finalized", minContextSlot: slot }], signal);
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.rpcCode !== -32016) throw error;
+      minimum = 0;
+      result = await rpc("getEpochInfo", [{ commitment: "finalized" }], signal);
+    }
+    if (!isRecord(result) || typeof result.epoch !== "number" || !Number.isSafeInteger(result.epoch) ||
+      result.epoch < lastUpdateEpoch || typeof result.absoluteSlot !== "number" ||
+      !Number.isSafeInteger(result.absoluteSlot) || result.absoluteSlot < minimum) throw new SourceError("invalid_response");
+    const { absoluteSlot, epoch, slotIndex, slotsInEpoch } = result;
+    const coversPoolSlot = absoluteSlot >= slot ||
+      (typeof slotIndex === "number" && Number.isSafeInteger(slotIndex) && slotIndex >= 0 &&
+        typeof slotsInEpoch === "number" && Number.isSafeInteger(slotsInEpoch) &&
+        slot - absoluteSlot < slotsInEpoch - slotIndex);
+    return { epoch, slot: absoluteSlot, coversPoolSlot };
+  }, deps);
+  const observation = epochInfo.status === "ok" ? epochInfo.data : null;
+  const currentEpoch = observation?.epoch ?? null;
+  const epochInfoSlot = observation?.slot ?? null;
+  const epochStatus = observation && observation.epoch > lastUpdateEpoch ? "lagging"
+    : observation?.coversPoolSlot ? "current" : "unavailable";
+  return { ...reading, data: { ...reading.data, currentEpoch, epochStatus, epochInfoSlot } } as const;
 }
