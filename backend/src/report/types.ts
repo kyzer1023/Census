@@ -94,6 +94,7 @@ export interface CrossSourceComparison {
 }
 export interface StalenessInput {
   figureId: FigureId;
+  supersededBy?: FigureId;
   measuredAt: IsoDate | IsoDateTime;
   publishedAt: IsoDate | IsoDateTime | null;
   limitMinutes: number | null;
@@ -109,7 +110,7 @@ export interface Freshness {
     observedAt: IsoDate | IsoDateTime | null;
     ageMinutes: number | null;
     limitMinutes: number;
-    status: "fresh" | "stale" | "unavailable";
+    status: "fresh" | "stale" | "unavailable" | "superseded";
   }[];
 }
 export interface PoolIdentity {

@@ -169,6 +169,16 @@ export function filingMatch(text: string, claim: {
       break;
     }
 
+    // A number in a table may have no unit suffix. The containing row still
+    // constrains it even if the submitted excerpt cuts off the row label.
+    if (!amount.supported) {
+      const shares = /\b(?:shares?|common stock)\b/i.test(context);
+      const sol = /\b(?:SOL|Solana)\b/i.test(context);
+      if (measure === "adjusted_common_shares" && !shares) return false;
+      if (measure === "sol_holdings" && shares && !sol) return false;
+      if (sol && !shares && unit && unit !== "SOL" && unit !== "percent") return false;
+      if (shares && !sol && unit === "SOL") return false;
+    }
     const markers = [...context.matchAll(comparisonMarker)];
     const position = amount.start - offset;
     const clause = {

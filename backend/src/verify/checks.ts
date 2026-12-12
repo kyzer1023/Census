@@ -179,10 +179,24 @@ export function measureDistinction(insight: InsightDraft, figures: Figure[]): Ch
   };
 }
 
-export function staleness(insight: InsightDraft, figures: Figure[], criteria: VerificationCriteria, at: number) {
+export function latestFilingBalance(session: ToolSession, at: number) {
+  let latest: InputFigure | undefined;
+  for (const item of session.figures.values()) {
+    if (item.kind !== "input" || item.sourceKind !== "filing" || item.measure !== "sol_holdings" ||
+      ageMinutes(item.measuredAt, at) === null || (latest && latest.measuredAt >= item.measuredAt)) continue;
+    const proof = session.proofs.get(item.id);
+    if (proof?.kind === "filing" && proof.match.dateBound) latest = item;
+  }
+  return latest;
+}
+
+export function staleness(insight: InsightDraft, figures: Figure[], criteria: VerificationCriteria, at: number,
+  latest?: InputFigure) {
   const cited = inputsOf(figures);
   const period = insight.period;
-  const current = period.kind === "current" ? evaluateFreshness(cited, criteria, at) : undefined;
+  const superseded = new Set(cited.filter(input => period.kind === "current" && input.measure === "sol_holdings" &&
+    latest && input.measuredAt < latest.measuredAt).map(input => input.id));
+  const current = period.kind === "current" ? evaluateFreshness(cited, criteria, at, superseded) : undefined;
   const inputs: StalenessInput[] = cited.map((figure, index) => {
     const evaluated = current?.inputs[index];
     const age = evaluated ? evaluated.ageMinutes : ageMinutes(figure.measuredAt, at);
@@ -190,6 +204,7 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
       : figure.measure !== "coingecko_sol_per_share" && age !== null &&
         period.kind === "historical" && period.dates.includes(dateKey(figure.measuredAt));
     return { figureId: figure.id, measuredAt: figure.measuredAt, publishedAt: figure.publishedAt,
+      ...(superseded.has(figure.id) && { supersededBy: latest?.id }),
       limitMinutes: evaluated?.limitMinutes ?? null, ageMinutes: age, matches };
   });
   const unavailableCurrent = current?.inputs.some((input, index) => input.status === "unavailable" &&
@@ -211,8 +226,11 @@ export function staleness(insight: InsightDraft, figures: Figure[], criteria: Ve
       ? outcome === "pass" ? "The inputs match the stated historical measurement dates." : "Some inputs fall outside the stated historical dates."
       : outcome === "pass" ? "All input measurement times meet their staleness limits." : "Some input measurement times fall outside their staleness limits.";
   const check: Extract<CheckResult, { check: "staleness" }> = {
-    check: "staleness", outcome, summary: [timingSummary, unconfirmedDate].filter(Boolean).join(" "),
-    figureIds: inputs.map(input => input.figureId), evidence: { inputs },
+    check: "staleness", outcome, summary: [superseded.size && latest
+      ? "A newer filing balance dated " + latest.measuredAt + " supersedes the cited balance." : timingSummary,
+    unconfirmedDate].filter(Boolean).join(" "),
+    figureIds: [...new Set([...inputs.map(input => input.figureId), ...(superseded.size && latest ? [latest.id] : [])])],
+    evidence: { inputs },
   };
   return { check, unavailableCurrent };
 }

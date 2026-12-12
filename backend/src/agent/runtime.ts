@@ -13,7 +13,7 @@ import { createToolSession } from "../tools/session.ts";
 import type { ToolSession } from "../tools/session.ts";
 import { isDate } from "../tools/sec.ts";
 import type { Services } from "../tools/services.ts";
-import { createCrossSourceCheck, inputsOf, measureDistinction, poolIdentity, sourceRecomputation, staleness } from "../verify/checks.ts";
+import { createCrossSourceCheck, inputsOf, latestFilingBalance, measureDistinction, poolIdentity, sourceRecomputation, staleness } from "../verify/checks.ts";
 import { verifyManually } from "../verify/manual-verifications.ts";
 import { untilAborted } from "./abort.ts";
 import type { AgentModel, Conversation } from "./model.ts";
@@ -113,6 +113,7 @@ async function assemble(
   const crossSource = createCrossSourceCheck(profile, session, config.criteria);
   const requiredIds = new Set<string>();
   const publishedIds = new Set<string>();
+  const latest = latestFilingBalance(session, clock());
 
   for (const candidate of drafts) {
     signal.throwIfAborted();
@@ -166,7 +167,7 @@ async function assemble(
     const tuples = new Set(inputs.map(({ measure, label, unit, measuredAt, value }) =>
       JSON.stringify([measure, label, unit, measuredAt, value])));
     const finding = JSON.stringify([draft.measure, [...tuples].sort()]);
-    const timing = staleness(draft, figures, config.criteria, clock());
+    const timing = staleness(draft, figures, config.criteria, clock(), latest);
     const checks: Insight["checks"] = [sourceRecomputation(figures, session), measureDistinction(draft, figures), timing.check];
     const identity = poolIdentity(profile, figures, session);
     if (identity) checks.push(identity);
