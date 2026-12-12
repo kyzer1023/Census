@@ -135,7 +135,7 @@ test("reports reject null and invalid measurement times in figures and staleness
   }
 });
 
-test("distinct DFDV findings reuse figures and badges for identical filing citations", async () => {
+for (const overlap of [false, true]) test("one badge for " + (overlap ? "overlapping" : "identical") + " filing citations", async () => {
   const asOf = "2026-08-12";
   const model = new ScriptedModel((i, prior) => {
     if (i === 0) return [action("sec_fetch_document", { url: dfdvFilings.letter }),
@@ -155,13 +155,15 @@ test("distinct DFDV findings reuse figures and badges for identical filing citat
       return [
         action("sec_extract_figure", { ...august, label: "August gross SOL and equivalents" }),
         action("sec_extract_figure", { ...september, label: "September gross SOL and equivalents" }),
-        action("sec_extract_figure", { ...august, label: "August gross SOL and equivalents" }),
+        action("sec_extract_figure", { ...august, label: "August gross SOL and equivalents",
+          passage: overlap ? august.passage + " +13%" : august.passage }),
         action("sec_extract_figure", { ...september, label: "September gross SOL and equivalents" }),
       ];
     }
     return [action("submit_report", { insights: [
       { claim: "Gross holdings were {f1}.", measure: "sol_holdings", figureIds: ["f1"], period: { kind: "historical", dates: [asOf] } },
-      { claim: "Gross holdings rose from {f1} to {f2}.", measure: "sol_holdings", figureIds: ["f1", "f2"],
+      { claim: overlap ? "Gross holdings rose from {f3} to {f2}." : "Gross holdings rose from {f1} to {f2}.",
+        measure: "sol_holdings", figureIds: [overlap ? "f3" : "f1", "f2"],
         period: { kind: "historical", dates: [asOf, "2026-09-30"] } },
     ] })];
   });
@@ -174,7 +176,8 @@ test("distinct DFDV findings reuse figures and badges for identical filing citat
     "DFDV SOL holdings went from 2,311,523 SOL on 2026-08-12 to 2,549,137 SOL on 2026-09-30.",
   ]);
   const extractions = result.report.toolCalls.filter(call => call.function === "sec_extract_figure");
-  assert.deepEqual(extractions.map(call => call.figureIds), [["f1"], ["f2"], ["f1"], ["f2"]]);
+  assert.deepEqual(extractions.map(call => call.figureIds), [["f1"], ["f2"], [overlap ? "f3" : "f1"], ["f2"]]);
+  if (overlap) assert.equal(result.report.figures.f3.verification.status, "unverified");
   assert.deepEqual(Object.values(result.report.figures).filter(f => f.verification.status === "verified").map(f => f.id), ["f1", "f2"]);
   assert.equal(result.report.figures.f1.callId, extractions[0].id);
   assert.equal(result.report.figures.f2.callId, extractions[1].id);
@@ -808,7 +811,7 @@ test("publication rejects swapped filing cells, a wrong period, and values outsi
       fetch: (input, init) => String(input) === source ? Promise.resolve(new Response(html)) : upstream(input, init) }) });
   assert.equal(result.status, "completed");
   assert.deepEqual(result.report.insights.map(insight => insight.figureIds), [["f1"]]);
-  assert.equal(result.report.figures.f1.verification.status, "verified");
+  assert.equal(result.report.figures.f1.verification.status, "unverified", "A sample issuer cannot earn DFDV's badge.");
   assert.ok(Object.values(result.report.figures).slice(1).every(figure => figure.verification.status === "unverified"));
   assert.deepEqual(result.report.droppedInsights.map(insight =>
     insight.checks?.find(check => check.check === "source_recomputation")?.evidence.mismatches[0].reason), [

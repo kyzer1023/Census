@@ -14,7 +14,7 @@ import type { ToolSession } from "../tools/session.ts";
 import { isDate } from "../tools/sec.ts";
 import type { Services } from "../tools/services.ts";
 import { createCrossSourceCheck, inputsOf, latestFilingBalance, measureDistinction, poolIdentity, sourceRecomputation, staleness } from "../verify/checks.ts";
-import { verifyManually } from "../verify/manual-verifications.ts";
+import { reportBadges } from "../verify/manual-verifications.ts";
 import { untilAborted } from "./abort.ts";
 import type { AgentModel, Conversation } from "./model.ts";
 import { secretDetector } from "./secrets.ts";
@@ -112,7 +112,7 @@ async function assemble(
   const droppedInsights: DroppedInsight[] = [];
   const crossSource = createCrossSourceCheck(profile, session, config.criteria);
   const requiredIds = new Set<string>();
-  const publishedIds = new Set<string>();
+  const provenIds = new Set<string>();
   const latest = latestFilingBalance(session, clock());
 
   for (const candidate of drafts) {
@@ -203,7 +203,7 @@ async function assemble(
     }
     const reportedBy = inputs.find(figure => figure.measure === draft.measure && figure.reportedBy)?.reportedBy;
     const withEvidence = reachable(evidenceIds, id => session.figures.get(id));
-    for (const figure of withEvidence) publishedIds.add(figure.id);
+    for (const figure of inputs) provenIds.add(figure.id);
     const sourceIds = [...new Set(inputsOf(withEvidence).map(figure => figure.source.sourceId))];
     const insight: Insight = {
       ...draft, id: "insight-" + (insights.length + 1), figureIds: ids, checks, sourceIds,
@@ -216,15 +216,9 @@ async function assemble(
   }
   const used = reachable(requiredIds, id => session.figures.get(id));
   const sourceIds = new Set(inputsOf(used).map(figure => figure.source.sourceId));
+  const badge = reportBadges(profile.company.id);
   const figures: Record<string, Figure> = Object.fromEntries(used.map(figure => {
-    const proof = session.proofs.get(figure.id);
-    if (figure.kind !== "input" || proof?.kind !== "filing" || !publishedIds.has(figure.id)) return [figure.id, figure];
-    const { passageFound, valueFound, dateFound, dateBound } = proof.match;
-    if (passageFound && valueFound && dateFound && dateBound) {
-      const verification = verifyManually(profile.company.id, figure);
-      if (verification.status === "verified") return [figure.id, { ...figure, verification }];
-    }
-    return [figure.id, figure];
+    return [figure.id, provenIds.has(figure.id) ? { ...figure, verification: badge(figure) } : figure];
   }));
   return { accepted, content: {
     insights, droppedInsights, figures, sources: [...session.sources.values()].filter(source => sourceIds.has(source.id)),

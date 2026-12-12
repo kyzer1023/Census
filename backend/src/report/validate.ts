@@ -1,5 +1,6 @@
 import { companyIdPattern } from "../companies/profiles.ts";
-import type { InsightReport, RunError, UnavailableTool } from "./types.ts";
+import type { CheckResult, InsightReport, RunError, UnavailableTool } from "./types.ts";
+import { checkFigureIds } from "./figures.ts";
 import { measures, units } from "./types.ts";
 import { isRecord } from "../tools/live.ts";
 import { isDate } from "../tools/sec.ts";
@@ -48,12 +49,15 @@ function isCheck(value: unknown): value is InsightReport["insights"][number]["ch
         Array.isArray(evidence.comparisons) && evidence.comparisons.every(row =>
           isRecord(row) && id(row.filingFigureId) && (row.otherFigureId === undefined || id(row.otherFigureId)) &&
           (row.differenceFigureId === undefined || id(row.differenceFigureId)) && isDate(row.filingDate) &&
-          (row.otherDate === undefined || isDate(row.otherDate)) && outcome(row.outcome));
+          (row.otherDate === undefined || isDate(row.otherDate)) && (row.recordDate === undefined || isDate(row.recordDate)) &&
+          member(row.basis, ["exact_date", "carried_forward", "none"]) && outcome(row.outcome) &&
+          (row.outcome === "unavailable" || (row.basis === "exact_date" && row.otherDate === row.filingDate && id(row.otherFigureId))));
     case "measure_distinction":
       return Array.isArray(evidence.measures) && evidence.measures.every(item => member(item, measures));
     case "staleness":
       return Array.isArray(evidence.inputs) && evidence.inputs.every(row => isRecord(row) && id(row.figureId) &&
         nullableTimestamp(row.measuredAt) && nullableTimestamp(row.publishedAt) && isInstant(row.retrievedAt) &&
+        (row.supersededBy === undefined || id(row.supersededBy)) &&
         (row.limitMinutes === null || finite(row.limitMinutes)) && typeof row.matches === "boolean");
     case "pool_identity":
       return Array.isArray(evidence.accounts) && evidence.accounts.every(row => isRecord(row) &&
@@ -90,6 +94,9 @@ function isFigure(value: unknown): value is InsightReport["figures"][string] {
     (value.source.recordDate !== undefined && !isDate(value.source.recordDate)) ||
     (value.reportedBy !== undefined && !text(value.reportedBy))) return false;
   if (value.sourceKind === "filing" && !text(value.source.passage)) return false;
+  if (value.measure === "coingecko_sol_per_share" && value.measuredAt !== null) return false;
+  if (value.sourceKind === "coingecko_treasury" && value.measuredAt !== null &&
+    (!isDate(value.measuredAt) || !isDate(value.source.recordDate) || !https(value.source.evidenceUrl))) return false;
   if (value.sourceKind === "onchain" && value.scope !== "pool_wide") return false;
   if (value.sourceKind === "coingecko_treasury" || value.sourceKind === "coingecko_price") {
     return isRecord(value.attribution) && text(value.attribution.text) && https(value.attribution.url);
@@ -129,23 +136,35 @@ export function isReport(value: unknown): value is InsightReport {
   if (![criteria.crossSourceTolerance, criteria.staleFilingDays, criteria.staleOnchainMinutes, criteria.stalePriceMinutes,
     criteria.staleTreasuryDays].every(number => finite(number) && number >= 0)) return false;
   const hasFigure = (key: string) => Object.hasOwn(figures, key);
-  const sourceIds = new Set(sources.map(source => source.id));
+  const links = new Map(sources.map(source => [source.id, source.url]));
   const calls = new Map(toolCalls.map(call => [call.id, call]));
   for (const [key, figure] of Object.entries(figures)) {
     if (!isFigure(figure) || key !== figure.id) return false;
     const trace = calls.get(figure.callId);
     if (!trace || trace.status !== "ok" || trace.tool !== figure.tool || !trace.figureIds.includes(key)) return false;
-    if (figure.kind === "input" && !sourceIds.has(figure.source.sourceId)) return false;
+    if (figure.kind === "input" && links.get(figure.source.sourceId) !== figure.source.url) return false;
     if (figure.kind === "derived" && !figure.inputs.every(input => hasFigure(input.figureId))) return false;
   }
-  return insights.every(insight => insight.figureIds.every(hasFigure) && insight.sourceIds.every(key => sourceIds.has(key)) &&
-    insight.checks.every(check => check.figureIds.every(hasFigure) &&
-      (check.check !== "staleness" || check.evidence.inputs.every(row => {
-        const figure = figures[row.figureId];
-        return isRecord(figure) && row.measuredAt === figure.measuredAt && row.retrievedAt === figure.retrievedAt &&
-          row.publishedAt === figure.publishedAt;
-      })))) &&
+  function consistent(check: CheckResult) {
+    if (!checkFigureIds(check).every(hasFigure)) return false;
+    if (check.check === "cross_source") return check.evidence.comparisons.every(row => {
+      const filing = figures[row.filingFigureId];
+      if (!isRecord(filing) || filing.sourceKind !== "filing" || filing.measuredAt !== row.filingDate) return false;
+      if (!row.otherDate || !row.otherFigureId) return row.basis === "none";
+      const other = figures[row.otherFigureId];
+      return isRecord(other) && other.sourceKind === "coingecko_treasury" && other.measuredAt === row.otherDate &&
+        isRecord(other.source) && other.source.recordDate === row.recordDate;
+    });
+    if (check.check !== "staleness") return true;
+    return check.evidence.inputs.every(row => {
+      const figure = figures[row.figureId];
+      return isRecord(figure) && row.measuredAt === figure.measuredAt && row.retrievedAt === figure.retrievedAt &&
+        row.publishedAt === figure.publishedAt && (!row.supersededBy || check.figureIds.includes(row.supersededBy));
+    });
+  }
+  return insights.every(insight => insight.figureIds.every(hasFigure) && insight.sourceIds.every(key => links.has(key)) &&
+    insight.checks.every(check => check.outcome !== "fail" && consistent(check))) &&
     droppedInsights.every((row: unknown) => isRecord(row) && typeof row.claim === "string" && text(row.detail) &&
       member(row.reason, ["unbacked_figure", "unbacked_number", "no_figures", "check_failed", "tool_unavailable", "invalid", "duplicate"]) &&
-      (row.checks === undefined || (listing(row.checks, isCheck) && row.checks.every(check => check.figureIds.every(hasFigure)))));
+      (row.checks === undefined || (listing(row.checks, isCheck) && row.checks.every(consistent))));
 }

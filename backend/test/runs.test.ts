@@ -96,6 +96,11 @@ test("restoring a saved report keeps only persisted badges that still match the 
   const unlisted = Object.values(report.figures).find(figure => figure.kind === "derived");
   assert.ok(unlisted);
   unlisted.verification = original;
+  const repeated = { ...matching, id: "f999" };
+  report.figures[repeated.id] = repeated;
+  report.toolCalls.find(call => call.id === matching.callId)!.figureIds.push(repeated.id);
+  report.insights[0].figureIds.push(repeated.id);
+  report.insights[0].checks.find(check => check.check === "source_recomputation")!.figureIds.push(repeated.id);
   await writeFile(join(root, "dfdv.json"), JSON.stringify({
     report, latest: { startedAt: report.run.startedAt, finishedAt: report.run.finishedAt,
       status: "completed", error: null, unavailableTools: [] },
@@ -104,8 +109,34 @@ test("restoring a saved report keeps only persisted badges that still match the 
   const saved = reopened.response(dfdvCompany).report;
   assert.ok(saved);
   assert.deepEqual(saved.figures[matching.id].verification, original);
-  for (const figure of [lost, mismatched, unlisted]) {
+  for (const figure of [lost, mismatched, unlisted, repeated]) {
     assert.deepEqual(saved.figures[figure.id].verification, { status: "unverified" });
+  }
+});
+
+test("restore ignores stale cross-source passes and reports with legacy timestamp semantics", async t => {
+  const root = await mkdtemp(join(tmpdir(), "census-store-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await read();
+  for (const legacy of [true, false]) {
+    const report = structuredClone(fixture);
+    report.run.trigger = "schedule";
+    if (legacy) {
+      Reflect.deleteProperty(report.figures.f1, "retrievedAt");
+    } else {
+      const cross = report.insights[0].checks.find(check => check.check === "cross_source")!;
+      const earlier = cross.evidence.comparisons.find(row => row.basis === "carried_forward")!;
+      earlier.basis = "exact_date";
+      earlier.outcome = "pass";
+      earlier.otherDate = earlier.filingDate;
+    }
+    await writeFile(join(root, "dfdv.json"), JSON.stringify({
+      report, latest: { startedAt: report.run.startedAt, finishedAt: report.run.finishedAt,
+        status: "completed", error: null, unavailableTools: [] },
+    }));
+    const reopened = await createStore(fixture, root);
+    assert.equal(reopened.response(dfdvCompany).usingFixture, true);
+    assert.equal(reopened.response(dfdvCompany).lastRunStatus, "never_run");
   }
 });
 
