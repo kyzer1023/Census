@@ -6,6 +6,14 @@ Its research objective is to investigate whether a company's digital asset treas
 
 In the Analytics MVP, a backend agent researches each company with read-only tools, checks its figures against the sources, and publishes insight reports with evidence and source links. DFDV is the first company and the benchmark the team verifies by hand. The [MVP plan](docs/mvp.md) records the agent design, team assignments, and follow-up work.
 
+## Watch the demo
+
+[Watch the narrated walkthrough](docs/demo/census-walkthrough.mp4) (1:58, 1080p, English captions and 11 chapters). DFDV stock rose 87.11% over 49 days while gross SOL per adjusted share fell 10.24%. Follow the figures back to the filings, see how borrowings affect the calculation, and compare the stock with holding SOL directly.
+
+[![Census walkthrough showing the DFDV comparison, SEC evidence and market charts](docs/demo/census-preview.gif)](docs/demo/census-walkthrough.mp4)
+
+The video shows the local app with [five saved Luna reports](docs/research/luna.md) and live CoinGecko data. The [credential-free demo](#run-the-combined-demo) replays the DFDV report and recorded market data. To see multiple companies in Insights, [generate the reports locally](#generate-and-check-five-reports).
+
 ## Run locally with live market data
 
 Use Node.js 24 or later. Put credentials in the Git-ignored root `.env` using [.env.example](.env.example) as a guide. Set your CoinGecko API tier and SEC contact. The local launcher binds to loopback, reads saved reports at startup and disables scheduled research. Viewing reports and refreshing the market incur no model calls. Live CoinGecko reads still consume provider credits.
@@ -42,7 +50,7 @@ npm --prefix mobile ci
 npm --prefix mobile run demo
 ```
 
-Open [Home](http://127.0.0.1:8787/) and choose **See why** to compare changes in SOL, adjusted shares and SOL per share. Choose **See evidence and math**, then expand **CoinGecko comparison** or **Filing excerpts** to inspect the sources. The [narrated walkthrough](docs/demo/census-walkthrough.mp4) follows this path.
+Open [Home](http://127.0.0.1:8787/) and choose **See why** to compare changes in SOL, adjusted shares and SOL per share. Choose **See evidence and math**, then expand **CoinGecko comparison** or **Filing excerpts** to inspect the sources.
 
 Switch to **Holdings** on the [DFDV report](http://127.0.0.1:8787/company/dfdv) for history, or open **Market overview** from Home for highlights and charts. [Insights](http://127.0.0.1:8787/insights) lists the other findings. Open the CoinGecko per-share figure and expand **Source figures** to see the retrieval time separately from the unconfirmed measurement date.
 
