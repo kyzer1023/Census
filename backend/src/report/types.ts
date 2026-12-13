@@ -8,7 +8,7 @@ export const measures = [
   "sol_holdings", "adjusted_common_shares", "gross_sol_per_adjusted_share",
   "net_sol_per_share_constant_price", "coingecko_sol_per_share", "implied_share_count",
   "sol_usd_price", "gross_treasury_usd", "pool_total_sol", "pool_validator_concentration",
-  "pool_validator_count", "relative_difference", "other",
+  "pool_validator_count", "relative_difference", "filing_ratio", "other",
 ] as const;
 export const units = ["SOL", "shares", "USD", "USD_per_SOL", "SOL_per_share", "fraction", "percent", "count", "index"] as const;
 export type MeasureId = typeof measures[number];

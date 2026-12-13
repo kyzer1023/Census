@@ -3,13 +3,14 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Benchmark } from '../../components/Benchmark';
 import { StepChart } from '../../components/charts';
 import { Icon } from '../../components/Icon';
 import { Attribution, InsightRow, ReportNotice, Warning } from '../../components/report';
-import { BackButton, Card, deltaColor, Disclosure, SampleNote, Segmented, T, Tile, Touchable } from '../../components/ui';
+import { BackButton, Card, deltaColor, Disclosure, Segmented, T, Tile, Touchable } from '../../components/ui';
 import { useCompanies, useCompanyReport } from '../../data/api';
 import { chartRatio, findingExplanation, perShareFinding, signedDisplay, type PerShareFinding } from '../../data/figures';
-import { useChanges, useMarketCompany, useSummary, type Change, type MarketCompany, type Point } from '../../data/market';
+import { useMarketCompany, type MarketCompany, type Point } from '../../data/market';
 import type { CompanyListItem, CompanyRef } from '../../data/types';
 import { compact, date, dateTime, dayMonth, groupDigits, int, monthYear, signed } from '../../lib/format';
 import { useWatchlist } from '../../state/watchlist';
@@ -29,7 +30,7 @@ export default function CompanyScreen() {
   const listing = useCompanies().data?.companies.find((c) => c.company.id === companyId);
   const marketLoad = useMarketCompany(companyId);
   const market = marketLoad.data;
-  const snapshot = useSummary().data.snapshotDate;
+
 
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/companies'));
   const response = load.data;
@@ -62,7 +63,7 @@ export default function CompanyScreen() {
       <TopBar company={company} onBack={goBack} />
       <View style={{ paddingHorizontal: space.xl, paddingTop: space.sm, gap: space.lg }}>
         <View style={{ gap: 4 }}>
-          <T variant="caption" muted>{company.ticker}{market?.exchange ? ` · ${market.exchange}` : ''}</T>
+          <T variant="caption" muted>{company.ticker}{company.listingMarket ? ` · ${company.listingMarket}` : ''}</T>
           <T variant="title" accessibilityRole="header">{company.name}</T>
         </View>
         <Segmented label="Company view" value={view} onChange={setView} options={[
@@ -72,6 +73,7 @@ export default function CompanyScreen() {
           <>
             {response ? <ReportNotice load={load.state} response={{ ...response, generatedAt: report?.generatedAt }} /> : null}
             {finding ? <KeyFinding finding={finding} companyId={company.id} /> : null}
+            {company.id === 'dfdv' ? <Benchmark /> : null}
             {report && otherInsights.length ? (
               <View style={{ gap: space.sm }}>
                 <T variant="heading" accessibilityRole="header">{finding ? 'Other findings' : 'Findings'}</T>
@@ -100,9 +102,14 @@ export default function CompanyScreen() {
           </>
         ) : (
           <>
-            {market && marketLoad.sample ? <SampleNote snapshot={date(snapshot)} /> : null}
+            {marketLoad.state === 'error' ? <T muted>CoinGecko history unavailable.</T> : null}
             <Balance listing={listing} market={market} />
-            {market?.history ? <Holdings history={market.history} name={company.name} asOf={snapshot} /> : null}
+            {market?.history.length ? (
+              <>
+                <Holdings history={market.history} name={company.name} asOf={market.snapshotDate} />
+                <T muted variant="caption">CoinGecko record dates. The chart carries the last reported balance forward between updates.</T>
+              </>
+            ) : market ? <T muted>Change history unavailable.</T> : null}
             {market ? (
               <View>
                 <Disclosure title="At a glance"><AtAGlance company={market} /></Disclosure>
@@ -145,9 +152,9 @@ function Balance({ listing, market }: { listing?: CompanyListItem; market?: Mark
       <T variant="largeTitle" tabular>{holdings ? groupDigits(holdings.value) : int(market!.holdings)} SOL</T>
       <T variant="caption" muted>
         {holdings ? `Fetched ${dateTime(holdings.fetchedAt)} · measurement date unconfirmed`
-          : `Reported ${date(market!.holdingsDate)}`}
+          : `Fetched ${dateTime(market!.fetchedAt)} · measurement date unconfirmed`}
       </T>
-      {holdings ? <Attribution attribution={holdings.attribution} /> : null}
+      <Attribution attribution={holdings?.attribution ?? market!.attribution} />
     </View>
   );
 }
@@ -255,18 +262,27 @@ function clip(history: Point[], days: number | null, asOf: string): Point[] {
 function AtAGlance({ company }: { company: MarketCompany }) {
   const { colors } = useTheme();
   const tiles: { label: string; value: string; detail: string; color?: string }[] = [];
+  if (company.estimate) {
+    const { solUsd, usd, quotedAt } = company.estimate;
+    const stale = Date.now() - Date.parse(quotedAt) > 3_600_000;
+    tiles.push({
+      label: 'Estimated gross value',
+      value: '$' + compact(usd, 2),
+      detail: (stale ? 'Old quote · ' : '') + '$' + solUsd + ' per SOL · ' + dateTime(quotedAt),
+    });
+  }
   if (company.mnav !== undefined) {
     tiles.push({
       label: 'mNAV',
       value: company.mnav === null ? 'None' : `${company.mnav.toFixed(2)}×`,
-      detail: company.mnav === null ? 'Not in CoinGecko data' : company.mnav < 1 ? 'Valued below its SOL' : 'Valued above its SOL',
+      detail: company.mnav === null ? 'Not in CoinGecko data' : 'CoinGecko treasury multiple',
     });
   }
   if (company.costBasisUsd !== undefined) {
     tiles.push({
       label: 'Cost basis',
-      value: company.costBasisUsd === null ? 'Not disclosed' : `$${compact(company.costBasisUsd, 1)}`,
-      detail: company.costBasisUsd === null ? 'What it paid is unknown' : 'Total paid',
+      value: company.costBasisUsd === null ? 'Unavailable' : `$${compact(company.costBasisUsd, 1)}`,
+      detail: company.costBasisUsd === null ? 'Missing in CoinGecko' : 'Total paid',
     });
   }
   if (company.reportCount) {
@@ -276,7 +292,7 @@ function AtAGlance({ company }: { company: MarketCompany }) {
       detail: company.firstReportDate ? `Since ${monthYear(company.firstReportDate)}` : '',
     });
   }
-  tiles.push({
+  if (company.lastChange) tiles.push({
     label: 'Last change',
     value: signed(company.lastChange.delta),
     detail: date(company.lastChange.date),
@@ -301,10 +317,8 @@ function AtAGlance({ company }: { company: MarketCompany }) {
 function ReportedChanges({ company }: { company: MarketCompany }) {
   const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
-  const changes: Change[] = useChanges().data.changes.filter((c) => c.companyId === company.id);
-  const list = changes.length
-    ? changes
-    : [{ companyId: company.id, date: company.lastChange.date, delta: company.lastChange.delta, balanceAfter: company.holdings, sourceUrl: company.lastChange.sourceUrl }];
+  const list = company.changes;
+  if (!list.length) return <T muted>No change records available.</T>;
   const shown = expanded ? list : list.slice(0, 4);
 
   return (
@@ -319,7 +333,7 @@ function ReportedChanges({ company }: { company: MarketCompany }) {
         <Touchable
           key={change.date + i}
           accessibilityRole={change.sourceUrl ? 'link' : undefined}
-          accessibilityLabel={`${date(change.date)}, ${change.delta > 0 ? 'bought' : 'sold'} ${int(Math.abs(change.delta))} SOL, now ${int(change.balanceAfter)}${change.sourceUrl ? ', opens source' : ''}`}
+          accessibilityLabel={`${date(change.date)}, ${change.delta > 0 ? 'added' : 'reduced'} ${int(Math.abs(change.delta))} SOL, now ${int(change.balanceAfter)}${change.sourceUrl ? ', opens source' : ''}`}
           disabled={!change.sourceUrl}
           onPress={() => change.sourceUrl && Linking.openURL(change.sourceUrl)}
           style={[styles.changeRow, i < shown.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border }]}

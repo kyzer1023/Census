@@ -136,18 +136,6 @@ export function BadgePill({ badge }: { badge: 'verified' | 'reported' }) {
   return badge === 'verified' ? <VerifiedBadge /> : <Tag label="Reported" />;
 }
 
-/** Labels a section that shows bundled sample data because its endpoint isn't served yet. */
-export function SampleNote({ snapshot }: { snapshot?: string }) {
-  const { colors } = useTheme();
-  return (
-    <View style={[styles.sample, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
-      <T variant="caption" muted>
-        Sample data{snapshot ? ` · CoinGecko snapshot ${snapshot}` : ''}
-      </T>
-    </View>
-  );
-}
-
 /** Neutral outlined tag, e.g. "Reported by DFDV" or "Pool-wide". */
 export function Tag({ label }: { label: string }) {
   const { colors } = useTheme();
@@ -271,7 +259,6 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: radius.card, padding: space.lg, gap: 10 },
   tile: { borderRadius: radius.tile, padding: space.md, gap: 2 },
   pill: { borderRadius: radius.chip, paddingHorizontal: space.sm },
-  sample: { alignSelf: 'flex-start', borderRadius: radius.chip, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 2 },
   chip: { height: 36, paddingHorizontal: 14, borderRadius: radius.chip, borderWidth: 1, justifyContent: 'center' },
   segmented: { flexDirection: 'row', padding: 2, borderRadius: 10 },
   segment: { flex: 1, minHeight: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

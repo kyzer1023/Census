@@ -71,7 +71,8 @@ export class ResponsesApiModel implements AgentModel {
 
   async next({ instructions, input }: Conversation, tools: typeof modelTools, signal: AbortSignal): Promise<ModelTurn> {
     const body = JSON.stringify({
-      model: this.identity.model, instructions, input, tools,
+      model: this.identity.model, service_tier: this.identity.model === "gpt-6.2-sol" ? "priority" : "default",
+      instructions, input, tools,
       tool_choice: "auto", store: false, include: ["reasoning.encrypted_content"],
     });
     for (let attempt = 0; ; attempt++) {

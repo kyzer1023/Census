@@ -100,8 +100,8 @@ export type Load<T> =
 const cache = new Map<string, Load<unknown>>();
 const pending = new Map<string, Promise<Load<unknown>>>();
 
-async function fetchJson<T>(path: string, sample?: T): Promise<Load<T>> {
-  const fallback = (offlineFor(path) as T | undefined) ?? sample;
+async function fetchJson<T>(path: string): Promise<Load<T>> {
+  const fallback = (offlineFor(path) as T | undefined);
   if (API_BASE === null) {
     const error = 'No API configured (EXPO_PUBLIC_API_URL)';
     return fallback ? { state: 'offline', data: fallback, error } : { state: 'error', error };
@@ -119,33 +119,26 @@ async function fetchJson<T>(path: string, sample?: T): Promise<Load<T>> {
   }
 }
 
-/** `sample` is shown, labelled, when the endpoint is unreachable or not served yet. */
-export function useApi<T>(path: string, sample?: T, sampleOnly = false): Load<T> & { reload: () => void } {
-  const [load, setLoad] = useState<Load<T>>(() => (cache.get(path) as Load<T>) ?? { state: 'loading' });
+export function useApi<T>(path: string): Load<T> & { reload: () => void } {
+  const [entry, setEntry] = useState<{ path: string; result: Load<T> }>();
+  const load: Load<T> = entry?.path === path ? entry.result : (cache.get(path) as Load<T>) ?? { state: 'loading' };
 
   const run = useCallback(() => {
-    if (sampleOnly) {
-      const error = 'Sample market data';
-      setLoad(sample ? { state: 'offline', data: sample, error } : { state: 'error', error });
-      return;
-    }
     let active = true;
     // Timeline rows mount together and all need the same directory response.
     let request = pending.get(path) as Promise<Load<T>> | undefined;
     if (!request) {
-      request = fetchJson<T>(path, sample).finally(() => pending.delete(path));
+      request = fetchJson<T>(path).finally(() => pending.delete(path));
       pending.set(path, request);
     }
     request.then((result) => {
       cache.set(path, result);
-      if (active) setLoad(result);
+      if (active) setEntry({ path, result });
     });
     return () => {
       active = false;
     };
-    // `sample` is a module constant, so it never changes between renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, sampleOnly]);
+  }, [path]);
 
   useEffect(() => run(), [run]);
 

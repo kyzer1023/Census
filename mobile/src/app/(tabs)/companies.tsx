@@ -4,10 +4,9 @@ import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Icon } from '../../components/Icon';
 import { CompanyRow } from '../../components/rows';
 import { Notice } from '../../components/report';
-import { Card, Chip, SampleNote, ScreenHeader, Segmented, T, Touchable } from '../../components/ui';
+import { Card, ScreenHeader, Segmented, T, Touchable } from '../../components/ui';
 import { useCompanies } from '../../data/api';
-import { isQuiet, marketListFields, useSummary, type Coin } from '../../data/market';
-import { date } from '../../lib/format';
+import { isQuiet, useSummary } from '../../data/market';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts, radius, space } from '../../theme/tokens';
 
@@ -17,7 +16,6 @@ type Sort = 'largest' | 'recent';
 export default function CompaniesScreen() {
   const { colors } = useTheme();
   const [query, setQuery] = useState('');
-  const [coin, setCoin] = useState<Coin>('SOL');
   const [direction, setDirection] = useState<Direction>('all');
   const [filters, setFilters] = useState(false);
   const [sort, setSort] = useState<Sort>('largest');
@@ -26,27 +24,21 @@ export default function CompaniesScreen() {
   const summaryLoad = useSummary();
   const summary = summaryLoad.data;
 
-  // Companies and report status come from /api/companies (API order: DFDV first, then
-  // by CoinGecko holdings). The last change per company is sample data until the
-  // backend adds it to each item; Bought/Sold/Quiet and "Recent" use it.
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let list = coin === 'SOL'
-      ? (load.data?.companies ?? []).map((item) => ({ item, market: marketListFields(item.company.id) }))
-      : [];
+    let list = (load.data?.companies ?? []).map((item) => ({ item, market: summary?.listing[item.company.id] }));
     if (q) list = list.filter(({ item: { company: c } }) => c.name.toLowerCase().includes(q) || c.ticker.toLowerCase().includes(q));
-    if (direction === 'bought') list = list.filter(({ market }) => market && market.lastChange.delta > 0);
-    if (direction === 'sold') list = list.filter(({ market }) => market && market.lastChange.delta < 0);
-    if (direction === 'quiet') list = list.filter(({ market }) => market && isQuiet(market.lastChange.date, summary.snapshotDate));
+    if (direction === 'bought') list = list.filter(({ market }) => market?.lastChange && market.lastChange.delta > 0);
+    if (direction === 'sold') list = list.filter(({ market }) => market?.lastChange && market.lastChange.delta < 0);
+    if (direction === 'quiet') list = list.filter(({ market }) => summary && market?.lastChange && isQuiet(market.lastChange.date, summary.snapshotDate));
     if (sort === 'recent') {
-      list = [...list].sort((a, b) => (b.market?.lastChange.date ?? '').localeCompare(a.market?.lastChange.date ?? ''));
+      list = [...list].sort((a, b) => (b.market?.lastChange?.date ?? '').localeCompare(a.market?.lastChange?.date ?? ''));
     }
     return list;
-  }, [load.data, query, coin, direction, sort, summary.snapshotDate]);
+  }, [load.data, query, direction, sort, summary]);
 
-  const solCount = load.data?.companies.length ?? 0;
   const showChanges = sort === 'recent' || direction !== 'all';
-  const active = showChanges || coin !== 'SOL';
+  const active = showChanges;
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} keyboardShouldPersistTaps="handled">
       <ScreenHeader
@@ -81,12 +73,6 @@ export default function CompaniesScreen() {
 
         {filters ? (
           <View style={{ gap: space.md }}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-              <Chip label={`SOL · ${solCount}`} selected={coin === 'SOL'} onPress={() => setCoin('SOL')} />
-              <Chip label={`BTC · ${summary.coinCounts.BTC}`} selected={coin === 'BTC'} onPress={() => setCoin('BTC')} />
-              <Chip label={`ETH · ${summary.coinCounts.ETH}`} selected={coin === 'ETH'} onPress={() => setCoin('ETH')} />
-              <Chip label="Other" selected={coin === 'Other'} onPress={() => setCoin('Other')} />
-            </ScrollView>
 
             <Segmented<Direction>
               label="Filter by latest change"
@@ -94,8 +80,8 @@ export default function CompaniesScreen() {
               onChange={setDirection}
               options={[
                 { value: 'all', label: 'All' },
-                { value: 'bought', label: 'Bought' },
-                { value: 'sold', label: 'Sold' },
+                { value: 'bought', label: 'Added' },
+                { value: 'sold', label: 'Reduced' },
                 { value: 'quiet', label: 'Quiet' },
               ]}
             />
@@ -111,7 +97,7 @@ export default function CompaniesScreen() {
         {load.state === 'offline' ? (
           <Notice lines={["Can't reach the Census API, so only the sample company is listed."]} />
         ) : null}
-        {showChanges || filters ? <SampleNote snapshot={date(summary.snapshotDate)} /> : null}
+        {showChanges && !summary ? <T muted>{summaryLoad.state === 'loading' ? 'Loading reported changes…' : 'Reported changes unavailable.'}</T> : null}
         <View style={styles.listHeader}>
           <T variant="caption" muted>{rows.length} {rows.length === 1 ? 'company' : 'companies'}</T>
           <T variant="caption" muted>{showChanges ? 'Last change' : 'Holdings'}</T>
@@ -126,15 +112,13 @@ export default function CompaniesScreen() {
         ) : (
           <Card>
             <T muted>
-              {coin !== 'SOL'
-                ? `${coin} treasuries are not in this build yet. The first release covers SOL.`
-                : load.state === 'loading' ? 'Loading companies…' : 'No companies match.'}
+              {load.state === 'loading' ? 'Loading companies…' : 'No companies match.'}
             </T>
           </Card>
         )}
 
         <T variant="caption" muted style={{ textAlign: 'center', paddingHorizontal: space.lg }}>
-          {showChanges ? 'Sample changes · CoinGecko' : 'Holdings reported by CoinGecko'}
+          {showChanges ? 'Changes recorded by CoinGecko' : 'Holdings reported by CoinGecko'}
         </T>
       </View>
     </ScrollView>

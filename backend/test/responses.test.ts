@@ -21,7 +21,7 @@ const functionCall = (name: string, args: object, id: string) =>
 test("provider defaults and validation preserve header values only in configuration", () => {
   const defaults = parseConfig({});
   assert.equal(defaults.llmBaseUrl, "https://codex.dexai.link/v1");
-  assert.equal(defaults.llmModel, "gpt-6.2-sol");
+  assert.equal(defaults.llmModel, "gpt-6-luna");
   assert.equal(defaults.llmApiKey, undefined);
   assert.deepEqual(config.llmHttpHeaders, { "x-authorization-actor": "private-header-value", "x-client-version": "1" });
   for (const raw of [
@@ -50,7 +50,8 @@ test("stateless Responses requests echo reasoning and calls with matching result
     assert.equal(headers.get("x-client-version"), "1");
     assert.equal(init?.redirect, "manual");
     const request = JSON.parse(String(init?.body));
-    assert.equal(request.model, "gpt-6.2-sol");
+    assert.equal(request.model, "gpt-6-luna");
+    assert.equal(request.service_tier, "default");
     assert.equal(request.store, false);
     assert.equal(request.previous_response_id, undefined);
     assert.deepEqual(request.include, ["reasoning.encrypted_content"]);

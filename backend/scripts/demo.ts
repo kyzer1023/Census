@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import type { MarketSnapshot } from "../src/report/market.ts";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createHandler } from "../src/app.ts";
@@ -30,7 +32,8 @@ execFileSync(process.execPath, [expo, "export", "--platform", "web", "--output-d
     EXPO_PUBLIC_API_URL: "", EXPO_PUBLIC_DEMO: "1" },
 });
 
-const server = createServer(createHandler({ directory, store, runner, staticDir }));
+const snapshot: MarketSnapshot = JSON.parse(readFileSync(new URL("../fixtures/recorded/market.json", import.meta.url), "utf8"));
+const server = createServer(createHandler({ directory, store, runner, staticDir, market: async () => snapshot }));
 server.listen(config.port, config.host, () => {
-  console.log(`Census demo at http://${config.host}:${config.port} (recorded sources, sample market data)`);
+  console.log(`Census demo at http://${config.host}:${config.port} (recorded sources)`);
 });

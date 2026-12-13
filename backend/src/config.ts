@@ -82,7 +82,7 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     llmBaseUrl.username || llmBaseUrl.password || llmBaseUrl.href.includes("#") || llmBaseUrl.href.includes("?")) {
     throw new Error("LLM_BASE_URL must be HTTPS or loopback HTTP, without userinfo, query or fragment.");
   }
-  const llmModel = env.LLM_MODEL?.trim() || "gpt-6.2-sol";
+  const llmModel = env.LLM_MODEL?.trim() || "gpt-6-luna";
   if (controls.test(llmModel) || llmModel.length > 200) throw new Error("LLM_MODEL must be a valid model name.");
   const secUserAgent = env.SEC_USER_AGENT ?? "Census Research research@example.com";
   if (!secUserAgent.trim() || /[^\x20-\x7e]/.test(secUserAgent)) throw new Error("SEC_USER_AGENT must be a valid User-Agent.");

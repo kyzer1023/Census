@@ -108,16 +108,19 @@ export function InsightRow({ insight, companyId, figures, last }: {
   const net = insight.measure === 'net_sol_per_share_constant_price';
   const reported = net && insight.figureIds.length === 1 ? figures[insight.figureIds[0]] : undefined;
   const value = gross?.change ?? (reported?.unit === 'percent' ? reported : undefined);
-  const title = gross ? `Gross SOL per ${gross.shareBasis} share` : net ? 'Net SOL per share' : insight.measureLabel;
+  const ratio = insight.measure === 'filing_ratio' ? insight.figureIds.map(id => figures[id]).find(f => f?.measure === 'filing_ratio') : undefined;
+  const title = ratio?.label ?? (gross ? `Gross SOL per ${gross.shareBasis} share` : net ? 'Net SOL per share' : insight.measureLabel);
   return (
     <Touchable accessibilityRole="link"
       onPress={() => router.push({ pathname: '/evidence/[id]', params: { id: companyId, insight: insight.id } })}
       style={[styles.insightRow, !last && { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
       <View style={{ flex: 1, gap: 4 }}>
         <T weight="medium">{title}</T>
+        {ratio && insight.period.kind === 'historical' ? <T variant="caption" muted>SEC balance sheet · {insight.period.dates[0]}</T> : null}
         {net ? <T variant="caption" muted>Company-reported · constant SOL price</T> : null}
         <Warning insight={insight} />
       </View>
+      {ratio ? <T variant="heading" size={18} tabular>{ratio.display}</T> : null}
       {value ? <T variant="heading" size={18} tabular>{signedDisplay(value)}</T> : null}
       <Icon name="forward" color={colors.muted} size={18} />
     </Touchable>

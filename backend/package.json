@@ -9,11 +9,16 @@
   "scripts": {
     "dev": "node --env-file-if-exists=../.env --watch src/server.ts",
     "start": "node dist/server.js",
+    "local": "node --env-file-if-exists=../.env scripts/local.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
     "fixture": "node scripts/write-fixture.ts",
+    "market:record": "node --env-file-if-exists=../.env scripts/market.ts",
+    "benchmark": "node --env-file-if-exists=../.env scripts/benchmark.ts",
     "record": "node --env-file-if-exists=../.env scripts/record.ts",
+    "research": "node --env-file-if-exists=../.env scripts/research.ts",
+    "research:check": "node --env-file-if-exists=../.env scripts/check-research.ts",
     "agent:run": "node --env-file-if-exists=../.env scripts/run.ts"
   },
   "devDependencies": {

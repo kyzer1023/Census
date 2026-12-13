@@ -8,11 +8,15 @@ import { withFreshness } from "./report/freshness.ts";
 import type { Runner } from "./runs/runner.ts";
 import type { ReportStore } from "./runs/store.ts";
 import { serveStatic } from "./static.ts";
+import { activityFrom } from "./report/market.ts";
+import type { MarketReader } from "./report/market.ts";
+import { isDate } from "./tools/sec.ts";
 
 interface HandlerDependencies {
   directory: CompanyDirectory;
   store: ReportStore;
   runner: Runner;
+  market?: MarketReader;
   adminToken?: string;
   signal?: AbortSignal;
   staticDir?: string;
@@ -46,7 +50,7 @@ function decodePath(raw: string): string | undefined {
 
 const digest = (token: string) => createHash("sha256").update(token).digest();
 
-export function createHandler({ directory, store, runner, adminToken, signal, staticDir, now = Date.now }: HandlerDependencies): RequestListener {
+export function createHandler({ directory, store, runner, market, adminToken, signal, staticDir, now = Date.now }: HandlerDependencies): RequestListener {
   const tokenHash = adminToken ? digest(adminToken) : undefined;
 
   async function companies() {
@@ -95,9 +99,12 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
       const health = pathname === "/health";
       const directoryRoute = pathname === "/api/companies";
       const insightsRoute = pathname === "/api/insights";
+      const marketId = /^\/api\/companies\/([^/]+)$/.exec(pathname)?.[1];
+      const marketRoute = market && (pathname === "/api/summary" || pathname === "/api/changes" ||
+        (marketId && companyIdPattern.test(marketId)));
       const reportId = pathname === "/api/reports/dfdv" ? "dfdv" :
         /^\/api\/companies\/([^/]+)\/report$/.exec(pathname)?.[1];
-      if (api && !health && !directoryRoute && !insightsRoute && (!reportId || !companyIdPattern.test(reportId))) return notFound();
+      if (api && !health && !directoryRoute && !insightsRoute && !marketRoute && (!reportId || !companyIdPattern.test(reportId))) return notFound();
       if (method !== "GET" && !head && !(api && method === "OPTIONS")) {
         response.setHeader("Allow", api ? "GET, HEAD, OPTIONS" : "GET, HEAD");
         return send(405, { error: "Method not allowed" });
@@ -117,6 +124,19 @@ export function createHandler({ directory, store, runner, adminToken, signal, st
 
       if (health) {
         send(200, { status: "ok" });
+      } else if (marketRoute && market) {
+        const query = new URLSearchParams(request.url?.split("?")[1]);
+        const since = query.get("since");
+        if ((query.has("coin") && query.get("coin") !== "SOL") || (since !== null && !isDate(since))) {
+          return send(400, { error: "Expected SOL and a valid ISO date." });
+        }
+        const data = await market();
+        if (!data) return send(503, { error: "CoinGecko market data unavailable." });
+        if (marketId) {
+          const company = data.companies.find(c => c.id === marketId);
+          return company ? send(200, company) : notFound();
+        }
+        return send(200, pathname === "/api/summary" ? data.summary : activityFrom(data, since));
       } else if (company) {
         const response = store.response(company);
         send(200, { ...response, report: response.report && withFreshness(response.report, now()) });

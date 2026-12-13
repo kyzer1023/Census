@@ -14,6 +14,14 @@ Use `company.id` in the report and admin routes. DeFi Development Corp. uses `df
 
 Census reads up to ten pages of 250 CoinGecko entities. When a matching entity is available, the company also has a `coingeckoEntityId` for CoinGecko tools. A company keeps its ID and report route if that mapping becomes available later. Runs skip tools that require a missing entity ID.
 
+## Luna research
+
+When a run uses `gpt-6-luna`, the runtime prepares evidence before asking the model to select relationships. It re-fetches DFDV's reviewed historical citations, repeats extraction and arithmetic, and prepares available provider observations. It uses the saved historical report only to locate passages, identify inputs and recover formulas. A missing live passage cannot support a new claim.
+
+`sec_balance_sheet` reads the latest SEC 10-Q or 10-K. The current reader accepts an unambiguous two-date balance sheet where the first column matches the report date. It handles whole dollars, thousands and millions. Duplicate headings, incomplete pairs and unsupported layouts are skipped. The model selects pairs using `submit_report.comparisons`. A `filing_ratio` divides two positive balances in the same document and period. The runtime reconstructs the published labels from table rows and checks the operands and formula. The ratio describes relative size. It makes no assertion about causality or legal coverage of liabilities.
+
+The [market contract](../docs/api-contract.md) covers the summary, changes and individual treasury routes.
+
 ## Run state
 
 `lastRunStatus` is `never_run`, `running`, `completed`, or `failed`. The report stays readable while a new run is active. When a run fails, show the last successful report, its generation time, and a failure notice. For DFDV, show the fixture with `usingFixture: true` until a run completes. Use the envelope's `unavailableTools` to name the outages from the last finished run. During a run, these are the outcomes from the previous finished run.

@@ -7,7 +7,7 @@ const int = { type: "integer" };
 const measure = { ...str, enum: measures };
 export const toolMeasures: Record<ToolId, readonly MeasureId[]> = {
   sec_filing: ["sol_holdings", "adjusted_common_shares", "net_sol_per_share_constant_price", "sol_usd_price", "other"],
-  calculation: ["gross_sol_per_adjusted_share", "gross_treasury_usd", "implied_share_count", "relative_difference", "other"],
+  calculation: ["gross_sol_per_adjusted_share", "gross_treasury_usd", "implied_share_count", "relative_difference", "filing_ratio", "other"],
   coingecko_treasury: ["sol_holdings", "coingecko_sol_per_share"],
   coingecko_price: ["sol_usd_price"],
   solana_stake_pool: ["pool_total_sol", "pool_validator_concentration", "pool_validator_count"],
@@ -21,6 +21,7 @@ function tool(toolId: ToolId | null, description: string, parameters: ReturnType
 }
 
 export const functions = {
+  sec_balance_sheet: tool("sec_filing", "Read dated USD balances from the latest 10-Q or 10-K. Select two row IDs for a filing_ratio.", obj({})),
   sec_list_filings: tool("sec_filing", "List recent SEC filings by ticker or CIK.",
     obj({ ticker: str, cik: str, forms: array(str), limit: int }, [])),
   sec_filing_documents: tool("sec_filing", "List an EDGAR filing's documents and exhibits.",
@@ -43,11 +44,11 @@ export const functions = {
   calculate: tool("calculation", "Calculate from figure IDs using named operands, +, -, *, / and parentheses. No numeric literals. Use fraction for a ratio you want displayed as a percentage.",
     obj({ label: str, measure: { ...str, enum: toolMeasures.calculation }, unit, expression: str,
       inputs: { type: "object", additionalProperties: str } })),
-  submit_report: tool(null, "Finish by submitting one-sentence insights backed by tool figure IDs. Use placeholders such as {f1} for numbers. Report any insights unaffected by outages.",
-    obj({ insights: array(obj({
+  submit_report: tool(null, "Finish by submitting one-sentence insights backed by tool figure IDs. Use placeholders such as {f1} for numbers. Optionally select pairs of sec_balance_sheet figure IDs to compare. Report any insights unaffected by outages.",
+    obj({ comparisons: array(obj({ numerator: str, denominator: str })), insights: array(obj({
       claim: str, measure, figureIds: array(str),
       period: { anyOf: [obj({ kind: { const: "current" } }), obj({ kind: { const: "historical" }, dates: array(str) })] },
-    })) })),
+    })) }, ["insights"])),
 };
 
 export type FunctionName = keyof typeof functions;

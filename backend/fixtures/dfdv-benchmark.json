@@ -1,0 +1,37 @@
+{
+  "retrievedAt": "2026-12-12T20:22:25.753Z",
+  "excerpt": "Our SOL-denominated liabilities totaled 487,000 SOL as of September 30, 2026, versus 562,000 SOL as of August 12, 2026, a 13% reduction.",
+  "letter": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdvq32026shareholderlet.htm",
+  "earnings": "https://www.sec.gov/Archives/edgar/data/1805526/000180552626000166/dfdv-exx991_3q26.htm",
+  "stockSource": "https://finance.yahoo.com/quote/DFDV/history/?period1=1786492800&period2=1790812800",
+  "solSource": "https://www.coingecko.com/en/coins/solana/historical_data",
+  "grossChange": "-10.24%",
+  "afterChange": "-4.07%",
+  "issuerChange": "+22.8%",
+  "stockChange": "+87.11%",
+  "solChange": "+54.9%",
+  "points": [
+    {
+      "date": "2026-08-12",
+      "at": "2026-08-12T20:00:00.000Z",
+      "stock": "2.87",
+      "sol": "75.69011512931766",
+      "holdings": "2311523",
+      "shares": "32800000",
+      "borrowed": "562000",
+      "gross": "0.0705",
+      "after": "0.0533"
+    },
+    {
+      "date": "2026-09-30",
+      "at": "2026-09-30T20:00:00.000Z",
+      "stock": "5.37",
+      "sol": "117.2414631968929",
+      "holdings": "2549137",
+      "shares": "40300000",
+      "borrowed": "487000",
+      "gross": "0.0633",
+      "after": "0.0512"
+    }
+  ]
+}

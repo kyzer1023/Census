@@ -3,6 +3,7 @@ import type { Rational } from "../calc/rational.ts";
 import { evaluate } from "../calc/expression.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import { measureUnits, topFiveValidatorShare } from "../report/figures.ts";
+import { filingRatio } from "../report/comparison.ts";
 import type {
   Figure, DerivedFigure, InputFigure, MeasureId, PoolIdentity, Unit, ToolCallRecord, UnavailableTool,
 } from "../report/types.ts";
@@ -14,6 +15,7 @@ import { isPublicKey } from "../tools/solana-addresses.ts";
 import { balanceOnOrBefore, coinGeckoAttribution, entityIdPattern, solPriceUrl, treasuryUrl } from "./coingecko.ts";
 import type { HistoryRow } from "./coingecko.ts";
 import { filingMatch } from "./evidence.ts";
+import { balanceSheet } from "./balance-sheet.ts";
 import type { FilingMatch } from "./evidence.ts";
 import { acceptsShape, functions, toolMeasures } from "./schema.ts";
 import type { ReadFunction } from "./schema.ts";
@@ -30,6 +32,7 @@ type ToolResult =
 type Proof =
   | { kind: "filing"; match: FilingMatch }
   | { kind: "record"; value: string }
+  | { kind: "balance_sheet"; document: SecDocument; period: string }
   | { kind: "pool"; value: string; account: Omit<PoolIdentity, "expectedMint"> };
 
 type Input = Omit<InputFigure, "id" | "tool" | "callId" | "exact" | "display" | "verification">;
@@ -131,6 +134,29 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
 
   async function execute(name: ReadFunction, a: Record<string, unknown>, context: ReadContext): Promise<unknown> {
     switch (name) {
+      case "sec_balance_sheet": {
+        const issuer = await resolveRegistrant(context);
+        if ("status" in issuer) return issuer;
+        const filings = read(context, await services.sec.filings(issuer.cik));
+        if (!Array.isArray(filings)) return filings;
+        const filing = filings.find(row => row.form === "10-Q" || row.form === "10-K");
+        if (!filing?.reportDate) return unsupported;
+        const response = await services.sec.document(filing.url);
+        if (response.status !== "ok") return read(context, response);
+        const document = response.data;
+        const rows = balanceSheet(document, filing.reportDate);
+        if (!rows.length) return invalid;
+        const source = { id: document.documentId, url: document.url, title: document.title, publisher: "SEC EDGAR" };
+        documents.set(document.documentId, { ...document, retrievedAt: response.fetchedAt });
+        for (const row of rows) {
+          addInput(context, {
+            kind: "input", label: row.label, measure: "other", unit: "USD", value: row.value, measuredAt: row.measuredAt,
+            publishedAt: filing.filingDate, retrievedAt: response.fetchedAt, sourceKind: "filing",
+            source: { sourceId: source.id, url: source.url, passage: row.passage, datePassage: row.datePassage },
+          }, source, { kind: "balance_sheet", document, period: filing.reportDate });
+        }
+        return { documentId: document.documentId, period: filing.reportDate, currency: "USD" };
+      }
       case "sec_list_filings": {
         const { ticker, cik, forms, limit = 12 } = a;
         if (ticker !== undefined && (typeof ticker !== "string" || !tickerPattern.test(ticker))) return invalid;
@@ -313,6 +339,11 @@ export function createToolSession(profile: CompanyProfile, services: Services, c
           ...base(context, { label: figureLabel, measure, unit }, value), kind: "derived", formula: expression, inputs: references,
           ...(retrievedAt && { retrievedAt }),
         };
+        if (measure === "filing_ratio") {
+          const pair = filingRatio(result, figures);
+          if (!pair) return invalid;
+          result.label = pair.left.heading + " / " + pair.right.heading;
+        }
         figures.set(result.id, result);
         context.figures.push(result);
         return null;
