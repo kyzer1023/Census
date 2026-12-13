@@ -1,6 +1,6 @@
 import type { CompanyProfile } from "../companies/profiles.ts";
 import { netChange } from "../tools/evidence.ts";
-import { endpoint, growthEndpoints, operands } from "./comparison.ts";
+import { endpoint, filingRatio, growthEndpoints, operands } from "./comparison.ts";
 import { topFiveValidatorShare } from "./figures.ts";
 import type { DerivedFigure, Figure, InputFigure, MeasureId } from "./types.ts";
 
@@ -47,6 +47,14 @@ export function renderClaim(profile: CompanyProfile, measure: MeasureId, figures
   const issuer = profile.company.ticker;
   const unknown = ", with the effective date and share denominator unconfirmed.";
   switch (measure) {
+    case "filing_ratio": {
+      if (first.kind !== "derived" || selected.length !== 1 || figures.length !== 3) return;
+      const pair = filingRatio(first, byId);
+      if (!pair) return;
+      const { left, right, date } = pair;
+      return issuer + " reported “" + left.heading + "” of " + left.input.display + " on " + date +
+        ", equivalent to " + first.display + " of “" + right.heading + "” (" + right.input.display + ").";
+    }
     case "pool_validator_concentration":
     case "pool_validator_count":
     case "pool_total_sol":

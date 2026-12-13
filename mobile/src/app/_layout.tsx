@@ -42,7 +42,7 @@ function AppStack() {
         {DEMO ? (
           <T variant="caption" weight="semibold" color={colors.accentText}
             style={{ textAlign: 'center', paddingVertical: 6, backgroundColor: colors.surface2 }}>
-            Demo · Recorded sources and sample market data
+            Demo · Recorded filings and market data
           </T>
         ) : null}
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>

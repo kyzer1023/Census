@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { createHandler } from "../src/app.ts";
+import type { MarketSnapshot } from "../src/report/market.ts";
 import { parseConfig } from "../src/config.ts";
 import { readFile } from "node:fs/promises";
 import { ScriptedModel } from "../src/agent/model.ts";
@@ -447,4 +448,26 @@ test("unexpected API failures return generic JSON", async (t) => {
   assert.equal(response.status, 500);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
   assert.deepEqual(await response.json(), { error: "Internal server error" });
+});
+
+test("market endpoints filter on record dates and never substitute a fixture on failure", async t => {
+  const deps = await dependencies(replayRecordings(config.solanaRpcUrl));
+  const snapshot: MarketSnapshot = JSON.parse(await readFile(new URL("../fixtures/recorded/market.json", import.meta.url), "utf8"));
+  let available = true;
+  const server = await listen(t, createHandler({ ...deps, market: async () => available ? snapshot : null }));
+  const get = (path: string) => fetch(server.url + "/api/" + path);
+  const summary = await get("summary?coin=SOL");
+  assert.equal(summary.headers.get("access-control-allow-origin"), "*");
+  assert.deepEqual(await summary.json(), snapshot.summary);
+  const since = snapshot.changes[0].date;
+  const activity = await body<{changes: MarketSnapshot["changes"]}>(await get("changes?coin=SOL&since=" + since));
+  assert.deepEqual(activity.changes, snapshot.changes.filter(c => c.date >= since));
+  assert.deepEqual(await (await get("companies/dfdv")).json(), snapshot.companies.find(c => c.id === "dfdv"));
+  assert.equal((await get("companies/unknown")).status, 404);
+  assert.equal((await get("changes?since=2026-02-30")).status, 400);
+  assert.equal((await get("summary?coin=BTC")).status, 400);
+  assert.equal((await fetch(server.url + "/api/summary", { method: "HEAD" })).status, 200);
+  available = false;
+  assert.equal((await get("summary")).status, 503);
+  assert.equal((await get("companies/dfdv/report")).status, 200);
 });

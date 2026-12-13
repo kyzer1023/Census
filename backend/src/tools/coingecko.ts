@@ -13,7 +13,7 @@ const entityPageSize = 250;
 const maxEntityPages = 10;
 const latestIsoTime = Date.parse("9999-12-31T23:59:59.999Z");
 
-export interface HistoryRow { date: IsoDate; holdings: number; sourceUrl: string | null; disclosure?: TreasuryDisclosure }
+export interface HistoryRow { date: IsoDate; holdings: number; delta?: number; sourceUrl: string | null; disclosure?: TreasuryDisclosure }
 
 function disclosureUrl(value: unknown): string | null {
   if (typeof value !== "string" || !/^https:\/\/[^/]/i.test(value) || /[\s\\]/.test(value)) return null;
@@ -76,7 +76,9 @@ export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGe
     }
     const sol = payload.holdings.find((item: unknown) => isRecord(item) && item.coin_id === "solana");
     if (!isRecord(sol)) throw new SourceError("invalid_response");
-    return { holdings: number(sol.amount), solPerShare: sol.amount_per_share == null ? null : number(sol.amount_per_share) };
+    const positive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+    return { holdings: number(sol.amount), solPerShare: sol.amount_per_share == null ? null : number(sol.amount_per_share),
+      mnav: positive(payload.m_nav), costBasisUsd: positive(sol.total_entry_value_usd) };
   }, deps), deps.now, 300_000);
 
   const history = cachedReader((id: string) => readLive(async (signal) => {
@@ -90,7 +92,9 @@ export function createCoinGecko(config: Pick<Config, "coinGeckoApiKey" | "coinGe
       const sourceUrl = disclosureUrl(row.source_url);
       const disclosure = disclosures.find(item => item.entityId === id && item.recordDate === date &&
         item.holdings === holdings && item.disclosureUrl === sourceUrl);
-      return [{ date, holdings, sourceUrl, ...(disclosure && { disclosure }) }];
+      const delta = row.holding_net_change;
+      return [{ date, holdings, sourceUrl, ...(typeof delta === "number" && Number.isFinite(delta) && { delta }),
+        ...(disclosure && { disclosure }) }];
     }).sort((a, b) => b.date.localeCompare(a.date));
   }, deps), deps.now, 300_000);
 

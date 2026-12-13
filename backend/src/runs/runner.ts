@@ -3,7 +3,7 @@ import type { AgentModel } from "../agent/model.ts";
 import type { CompanyDirectory } from "../companies/directory.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type { Config } from "../config.ts";
-import type { CompanyReportResponse, RunError, Trigger } from "../report/types.ts";
+import type { CompanyReportResponse, InsightReport, RunError, Trigger } from "../report/types.ts";
 import { reachable } from "../report/figures.ts";
 import type { Services } from "../tools/services.ts";
 import type { ReportStore } from "./store.ts";
@@ -13,6 +13,7 @@ type StartResult =
   | { status: "unconfigured" | "not_found" | "busy" };
 
 export function createRunner(options: {
+  acceptReport?: (report: InsightReport) => boolean;
   model?: AgentModel; directory: CompanyDirectory; store: ReportStore; services: Services; config: Config;
 }) {
   const { model, directory, store, services, config } = options;
@@ -26,12 +27,17 @@ export function createRunner(options: {
     const runModel = model;
     const finished = (async () => {
       try {
-        const result = await runAgent({ profile, model: runModel, services, config, trigger, signal });
+        const result = await runAgent({ profile, model: runModel, services, config, trigger, signal,
+          prepare: runModel.identity.model === "gpt-6-luna" });
         if (result.status === "completed" && !result.report.insights.some(insight =>
           insight.measure !== "sol_usd_price" && reachable(insight.figureIds, id => result.report.figures[id])
             .some(figure => figure.kind === "input" && figure.sourceKind !== "coingecko_price"))) {
           await store.finish(company.id, { startedAt, finishedAt: result.report.run.finishedAt,
             status: "failed", error: { code: "no_insights", message: "No company-specific finding passed publication checks." },
+            unavailableTools: result.report.unavailableTools }, null);
+        } else if (result.status === "completed" && options.acceptReport && !options.acceptReport(result.report)) {
+          await store.finish(company.id, { startedAt, finishedAt: result.report.run.finishedAt,
+            status: "failed", error: { code: "no_insights", message: "The report did not meet the requested research coverage." },
             unavailableTools: result.report.unavailableTools }, null);
         } else if (result.status === "completed") {
           await store.finish(company.id, {

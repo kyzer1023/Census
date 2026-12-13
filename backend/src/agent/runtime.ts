@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { prepareResearch, selectedRatios } from "./prepare.ts";
 import type { Config } from "../config.ts";
 import type { CompanyProfile } from "../companies/profiles.ts";
 import type {
@@ -88,6 +89,9 @@ function instructions(profile: CompanyProfile) {
     "A history date from coingecko_treasury is a holdings record date. Use it as the measurement date only when the underlying disclosure establishes it.",
     "Report CoinGecko SOL per share and implied shares in current insights. Give no measurement date and state that the effective date and share denominator are unconfirmed. Present implied shares on their own, without comparisons to issuer share counts.",
     "For DFDV use the supplied quarter-end filings to reproduce the August 12, 2026 and September 30, 2026 benchmark.",
+    "Investigate a relationship you choose that could affect common shareholders. Look for unusual concentrations, financing constraints or offsets in the issuer's own disclosures. Prefer a material finding specific to this company. Never infer causation.",
+    "Use sec_balance_sheet for comparisons. Select two distinct rows from the same result and provide their IDs as numerator and denominator in submit_report.comparisons. The runtime calculates the filing_ratio and rechecks both rows. Skip unsupported comparisons.",
+    "Prioritize a dated SEC balance or share count and company-specific calculations before optional research. If an extraction fails, try a narrower citation or another filing. Submit supported findings promptly.",
     "In each insight claim, write one sentence and replace each numerical figure with a placeholder such as {f1}. Digits are also allowed in dates (YYYY-MM-DD or Month D, YYYY) and reporting periods such as the second half of 2026.",
     "Placeholders already display their unit where applicable, such as SOL, dollars, and percent. Put the measure and its qualifiers before the placeholder, for example 'Directly held SOL totaled {f1}'. Avoid repeating a unit after a placeholder that displays it.",
     "Do not spell out numbers, magnitudes, fractions, or multipliers in claims. Use placeholders for those quantities too.",
@@ -178,7 +182,7 @@ async function assemble(
         drop("invalid", "Use one observation or two compatible endpoints. Calculate changes from those exact figures.");
         continue;
       }
-      const duplicate = acceptedByFinding.get(finding);
+      const duplicate = acceptedByFinding.get(finding) ?? insights.find(item => item.claim === rendered);
       if (duplicate) {
         drop("duplicate", `The report keeps ${duplicate.id} for this finding. ${duplicate.claim}`);
         continue;
@@ -237,7 +241,7 @@ function canRevise({ reason }: DroppedInsight) {
 
 export async function runAgent(options: {
   profile: CompanyProfile; model: AgentModel; services: Services; config: Config; trigger: Trigger;
-  id?: string; signal?: AbortSignal;
+  id?: string; signal?: AbortSignal; prepare?: boolean;
 }): Promise<AgentResult> {
   const { profile, model, services, config, trigger, id = randomUUID() } = options;
   const signal = AbortSignal.any([AbortSignal.timeout(config.agentRunTimeoutMs), ...(options.signal ? [options.signal] : [])]);
@@ -265,6 +269,8 @@ export async function runAgent(options: {
   };
   let stage: "model" | "runtime" = "runtime";
   try {
+    const prepared = options.prepare ? await untilAborted(() => prepareResearch(profile, session), signal) : undefined;
+    if (prepared) conversation.input.push({ role: "user", content: prepared.prompt });
     for (let turn = 0; turn < config.agentMaxSteps; turn++) {
       stage = "model";
       const next = await untilAborted(() => model.next(conversation, modelTools, signal), signal);
@@ -275,7 +281,8 @@ export async function runAgent(options: {
         const { name, arguments: args } = call;
         const drafts = name === "submit_report" && acceptsShape(name, args) ? args.insights : undefined;
         if (Array.isArray(drafts) && drafts.length <= 12) {
-          const retained = firstSubmission?.accepted ?? [];
+          const selected = await selectedRatios(isRecord(args) ? args.comparisons : undefined, session);
+          const retained = [...(firstSubmission?.accepted ?? prepared?.drafts ?? []), ...selected].slice(0, 12);
           const acceptedClaims = new Set(retained.map(draft => draft.claim));
           const candidates = retained.length ? [...retained, ...drafts.filter(draft =>
             !acceptedClaims.has(parseDraft(draft)?.claim ?? ""))].slice(0, 12) : drafts;

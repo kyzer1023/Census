@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { ResponsesApiModel } from "./agent/responses.ts";
 import { createHandler } from "./app.ts";
+import { createMarket } from "./report/market.ts";
 import { createDirectory } from "./companies/directory.ts";
 import { parseConfig } from "./config.ts";
 import type { Config } from "./config.ts";
@@ -23,7 +24,8 @@ async function main(config: Config) {
   const runner = createRunner({ config, directory, store, services, model });
   const shutdown = new AbortController();
   const server = createServer(createHandler({
-    directory, store, runner, adminToken: config.agentAdminToken, signal: shutdown.signal, staticDir: config.staticDir,
+    directory, store, runner, market: createMarket(directory, services),
+    adminToken: config.agentAdminToken, signal: shutdown.signal, staticDir: config.staticDir,
   }));
   let stopSchedule = () => {};
   server.on("error", () => {

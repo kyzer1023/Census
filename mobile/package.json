@@ -25,6 +25,7 @@
   },
   "scripts": {
     "demo": "node ../backend/scripts/demo.ts",
+    "export:web": "expo export --platform web",
     "test": "node --test \"test/**/*.test.mjs\"",
     "start": "expo start",
     "android": "expo start --android",

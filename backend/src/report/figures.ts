@@ -19,6 +19,7 @@ export const measureLabels: Record<MeasureId, string> = {
   pool_validator_concentration: "Pool-wide validator concentration",
   pool_validator_count: "Pool-wide validator count",
   relative_difference: "Relative difference",
+  filing_ratio: "Ratio of disclosed balances",
   other: "Other disclosed measure",
 };
 export const measureUnits: Record<MeasureId, readonly Unit[]> = {
@@ -34,6 +35,7 @@ export const measureUnits: Record<MeasureId, readonly Unit[]> = {
   pool_validator_concentration: ["fraction", "index"],
   pool_validator_count: ["count"],
   relative_difference: ["fraction", "percent"],
+  filing_ratio: ["fraction"],
   other: units,
 };
 export const perShareMeasures = new Set<MeasureId>([

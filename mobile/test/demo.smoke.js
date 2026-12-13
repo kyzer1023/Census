@@ -23,11 +23,20 @@ async (page) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await visit('/', 'More SOL, but less per share.');
   await hidden('Stale data');
-  await hidden('Net SOL bought or sold');
+  await hidden('Net change in SOL');
   await click('link', 'See why');
   await visible('Shares grew faster than SOL holdings.');
   for (const figure of ['+10.28%', '+22.87%', '-10.24%']) await visible(figure);
   await hidden('Reported changes');
+  await click('button', /Why did DFDV report a gain/);
+  await visible('−4.07%');
+  await click('button', 'Check the borrowing calculation');
+  await visible('562,000');
+  await click('button', 'DFDV stock vs holding SOL');
+  await visible('+87.11%');
+  await visible('+54.9%');
+  await click('button', 'Prices and sources');
+  await visible('20:00 UTC');
   await click('link', 'See evidence and math');
   await visible('Change per share');
   await page.reload();
@@ -72,12 +81,12 @@ async (page) => {
   if (!(lightOnDark >= 4.5)) throw new Error('Expected readable light text on a dark company row after reload');
   await hidden('Sample data');
   await click('button', 'Filters');
-  await visible('Sample data');
+  await visible('Quiet means');
   await click('button', 'Filters');
   await page.getByRole('textbox', { name: 'Search companies' }).fill('DFDV');
   await click('link', /DeFi Development Corp.*DFDV/);
   await click('radio', 'Holdings');
-  await visible('Sample data');
+  await visible('At a glance');
   await hidden('Last change');
   await click('button', 'At a glance');
   await visible('Last change');
@@ -87,7 +96,7 @@ async (page) => {
 
   await page.emulateMedia({ colorScheme: 'light' });
   await visit('/insights', 'Date unconfirmed');
-  await hidden('Net SOL bought or sold');
+  await hidden('Net change in SOL');
   await click('link', /Estimated gross treasury value in USD Stale data/);
   await visible('stale · measured');
   await visit('/evidence/dfdv?insight=insight-5', 'Source figures');
@@ -95,13 +104,13 @@ async (page) => {
   await visible('Measurement date unconfirmed · fetched');
   await visit('/', 'Explore');
   await click('link', 'Market overview');
-  await visible('Sample data');
-  await hidden('Net SOL bought or sold');
+  await visible('histories available');
+  await hidden('Net change in SOL');
   await click('radio', 'Charts');
-  await visible('Net SOL bought or sold');
+  await visible('Net change in SOL');
   await click('radio', 'Highlights');
   await visible('Reported moves');
-  await visit('/activity', 'Sample data');
+  await visit('/activity', 'Net reported change');
   await visit('/watchlist', 'Alert preferences');
   await hidden('No notifications are sent');
   await click('button', /Alert preferences/);
@@ -112,7 +121,7 @@ async (page) => {
   await click('link', 'See why');
   await visible('Stale data');
 
-  for (const path of ['/api/companies', '/api/companies/dfdv/report', '/api/insights']) {
+  for (const path of ['/api/companies', '/api/companies/dfdv/report', '/api/insights', '/api/summary', '/api/changes', '/api/companies/dfdv']) {
     if (!api.has(path)) failures.push(`Missing request for ${path}`);
   }
   if (failures.length) throw new Error(failures.join('\n'));

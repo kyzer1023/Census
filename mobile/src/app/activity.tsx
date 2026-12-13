@@ -5,8 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SplitBar } from '../components/charts';
 import { Timeline } from '../components/rows';
-import { BackButton, Card, deltaColor, SampleNote, Segmented, T } from '../components/ui';
-import { flowTotals, useChanges, useSummary } from '../data/market';
+import { BackButton, Card, deltaColor, Segmented, T } from '../components/ui';
+import { flowTotals, useChanges } from '../data/market';
 import { date, signed, signedCompact } from '../lib/format';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
@@ -20,8 +20,14 @@ export default function ActivityScreen() {
   const [filter, setFilter] = useState<Filter>('all');
 
   const market = useChanges();
+  if (!market.data || !market.data.reportingCount) return (
+    <View style={{ padding: space.xl, paddingTop: insets.top + space.lg, gap: space.lg }}>
+      <BackButton label="Home" onPress={() => router.replace('/')} />
+      <T>{market.state === 'loading' ? 'Loading CoinGecko records…' : 'Change history unavailable.'}</T>
+    </View>
+  );
   const { since, changes: all } = market.data;
-  const snapshot = useSummary().data.snapshotDate;
+
   const flow = flowTotals(all);
   const changes = all.filter((c) =>
     filter === 'all' ? true : filter === 'bought' ? c.delta > 0 : c.delta < 0,
@@ -38,15 +44,15 @@ export default function ActivityScreen() {
       </View>
 
       <View style={{ padding: space.lg, gap: space.lg }}>
-        {market.sample ? <SampleNote snapshot={date(snapshot)} /> : null}
+        <T variant="caption" muted>Data provided by CoinGecko · {market.data.reportingCount} of {market.data.treasuryCount} histories · record dates</T>
         <Segmented<Filter>
           label="Filter activity"
           value={filter}
           onChange={setFilter}
           options={[
             { value: 'all', label: `All · ${flow.count}` },
-            { value: 'bought', label: `Bought · ${flow.buyCount}` },
-            { value: 'sold', label: `Sold · ${flow.sellCount}` },
+            { value: 'bought', label: `Added · ${flow.buyCount}` },
+            { value: 'sold', label: `Reduced · ${flow.sellCount}` },
           ]}
         />
 

@@ -6,8 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SplitBar, StepChart } from '../components/charts';
 import { MarketCharts } from '../components/MarketCharts';
 import { Timeline, useCompanyName } from '../components/rows';
-import { BackButton, BadgePill, deltaColor, Eyebrow, SampleNote, SectionHeader, Segmented, T, Touchable } from '../components/ui';
-import { buyStreak, highlights, marketListFields, useChanges, useSummary, type Change } from '../data/market';
+import { BackButton, BadgePill, deltaColor, Eyebrow, SectionHeader, Segmented, T, Touchable } from '../components/ui';
+import { buyStreak, highlights, useChanges, useSummary, type Change } from '../data/market';
 import { date, dayMonth, int, signed, signedCompact } from '../lib/format';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
@@ -26,17 +26,27 @@ export default function MarketScreen() {
   const nameOf = useCompanyName();
   const summaryLoad = useSummary();
   const changesLoad = useChanges();
+  if (!summaryLoad.data || !changesLoad.data) {
+    const loading = summaryLoad.state === 'loading' || changesLoad.state === 'loading';
+    return (
+      <View style={{ padding: space.xl, paddingTop: insets.top + space.lg, gap: space.lg }}>
+        <BackButton label="Home" onPress={() => router.replace('/')} />
+        <T>{loading ? 'Loading CoinGecko records…' : 'Market data unavailable.'}</T>
+        {!loading ? <Touchable onPress={() => { summaryLoad.reload(); changesLoad.reload(); }}><T color={colors.link}>Retry</T></Touchable> : null}
+      </View>
+    );
+  }
   const summary = summaryLoad.data;
   const { changes, since: sinceIso } = changesLoad.data;
   const h = highlights(changes);
   const { flow } = h;
   const add = h.latestBigAdd;
   const sale = h.biggestSale;
-  const addHistory = add ? marketListFields(add.companyId)?.history : undefined;
-  const activeNames = summary.quiet.activeCompanyIds.map((id) => marketListFields(id)?.shortName ?? nameOf(id));
+  const addHistory = add ? changes.filter(c => c.companyId === add.companyId)
+    .map(c => ({ date: c.date, value: c.balanceAfter })).reverse() : undefined;
+  const activeNames = summary.quiet.activeCompanyIds.map((id) => nameOf(id));
   const snapshot = date(summary.snapshotDate);
   const since = dayMonth(sinceIso);
-  const marketSample = summaryLoad.sample || changesLoad.sample;
 
   const cards: ReactNode[] = [];
   if (add) {
@@ -50,7 +60,7 @@ export default function MarketScreen() {
         title={nameOf(add.companyId)}
         figure={`${signed(add.delta)} SOL`}
         figureColor={colors.up}
-        meta={`Reported ${date(add.date)} · now holds ${int(add.balanceAfter)} SOL`}
+        meta={`Reported ${date(add.date)} · balance then ${int(add.balanceAfter)} SOL`}
         onPress={() => router.push(`/company/${add.companyId}`)}
       >
         {addHistory ? (
@@ -65,18 +75,14 @@ export default function MarketScreen() {
       <Highlight
         key="sale"
         width={cardWidth}
-        eyebrow="BIGGEST SALE"
+        eyebrow="LARGEST REDUCTION"
         eyebrowColor={colors.down}
         badge="reported"
         title={nameOf(sale.companyId)}
         figure={`${signed(sale.delta)} SOL`}
         figureColor={colors.down}
         meta={`Reported ${date(sale.date)}`}
-        note={
-          sale.balanceAfter === 0
-            ? 'Sold its entire SOL treasury in one reported move, the largest exit in this dataset.'
-            : 'The largest reported sale in this dataset.'
-        }
+        note="Largest reported reduction in this period."
         onPress={() => router.push(`/company/${sale.companyId}`)}
       >
         <View
@@ -97,15 +103,15 @@ export default function MarketScreen() {
       width={cardWidth}
       eyebrow={`NET REPORTED CHANGE · SINCE ${since.toUpperCase()}`}
       badge="reported"
-      title={`All ${summary.treasuryCount} SOL treasuries`}
+      title={`${summary.datasetCompanyCount} reporting treasuries`}
       figure={`${signed(flow.net)} SOL`}
       figureColor={deltaColor(colors, flow.net)}
       meta={`${since} – ${snapshot} · ${flow.count} reports`}
       note={
         flow.net < 0 && flow.buyCount > flow.sellCount
-          ? `More SOL left than came in, though ${flow.buyCount} of ${flow.count} reports were buys.` +
-            (sale && Math.abs(sale.delta) > flow.added ? ' One sale outweighed them all.' : '')
-          : `${flow.buyCount} of ${flow.count} reports were buys.`
+          ? `More SOL left than came in, though ${flow.buyCount} of ${flow.count} reports showed increases.` +
+            (sale && Math.abs(sale.delta) > flow.added ? ' One decrease outweighed them all.' : '')
+          : `${flow.buyCount} of ${flow.count} reports showed increases.`
       }
       onPress={() => router.push('/activity')}
     >
@@ -124,26 +130,26 @@ export default function MarketScreen() {
       </View>
     </Highlight>,
   );
-  cards.push(
+  if (summary.datasetCompanyCount) cards.push(
     <Highlight
       key="quiet"
       width={cardWidth}
       eyebrow="GONE QUIET"
       badge="reported"
       title="Who still reports?"
-      figure={`${summary.quiet.quietCount} of ${summary.treasuryCount}`}
+      figure={`${summary.quiet.quietCount} of ${summary.datasetCompanyCount}`}
       figureColor={colors.text}
       meta="SOL treasuries with no reported change in 90 days"
-      note={`Across all ${summary.datasetCompanyCount} companies in CoinGecko's treasury data, the median last change was ${summary.medianDaysSinceLastChange} days ago.`}
+      note={`Across ${summary.datasetCompanyCount} SOL treasuries with change records, the median last change was ${summary.medianDaysSinceLastChange} days ago.`}
       onPress={() => router.push('/companies')}
     >
       <View
         accessible
         accessibilityRole="image"
-        accessibilityLabel={`${summary.quiet.quietCount} quiet, ${summary.treasuryCount - summary.quiet.quietCount} active`}
+        accessibilityLabel={`${summary.quiet.quietCount} quiet, ${summary.datasetCompanyCount - summary.quiet.quietCount} active`}
         style={styles.squares}
       >
-        {Array.from({ length: summary.treasuryCount }, (_, i) => (
+        {Array.from({ length: summary.datasetCompanyCount }, (_, i) => (
           <View
             key={i}
             style={[
@@ -172,9 +178,9 @@ export default function MarketScreen() {
           setView(next);
         }}
           options={[{ value: 'highlights', label: 'Highlights' }, { value: 'charts', label: 'Charts' }]} />
-        {marketSample ? <SampleNote snapshot={snapshot} /> : null}
+        <T variant="caption" muted>Data provided by CoinGecko · {snapshot} · {summary.datasetCompanyCount} of {summary.treasuryCount} histories available</T>
       </View>
-      {view === 'charts' ? <MarketCharts summary={summary} /> : (
+      {!summary.datasetCompanyCount && view === 'highlights' ? <T muted>Change history unavailable.</T> : view === 'charts' ? <MarketCharts summary={summary} /> : (
         <>
           <View style={{ gap: GAP }}>
             <ScrollView
@@ -216,7 +222,7 @@ export default function MarketScreen() {
           </View>
         </>
       )}
-      <T variant="caption" muted style={{ textAlign: 'center', marginTop: space.lg }}>Data by CoinGecko · {snapshot}</T>
+      <T variant="caption" muted style={{ textAlign: 'center', marginTop: space.lg }}>Data provided by CoinGecko · {snapshot}</T>
     </ScrollView>
   );
 }
@@ -278,13 +284,13 @@ function MovedTile({ change, changes }: { change: Change; changes: Change[] }) {
   const { colors } = useTheme();
   const router = useRouter();
   const name = useCompanyName()(change.companyId);
-  const shortName = marketListFields(change.companyId)?.shortName ?? name;
+  const shortName = name;
   const streak = buyStreak(changes, change.companyId);
   const story =
     change.delta < 0 && change.balanceAfter === 0
-      ? 'Sold all of its SOL'
+      ? 'Balance reached zero'
       : change.delta > 0 && streak > 1
-        ? `${ordinal(streak)} weekly add in a row`
+        ? `${ordinal(streak)} consecutive increase`
         : change.delta > 0
           ? 'Added SOL'
           : 'Reduced SOL';

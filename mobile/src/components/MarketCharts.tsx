@@ -17,25 +17,25 @@ export function MarketCharts({ summary }: { summary: Summary }) {
   const peak = monthlyNet.values.indexOf(Math.max(...monthlyNet.values));
   const trough = monthlyNet.values.indexOf(Math.min(...monthlyNet.values));
   const top3 = concentration.shares.slice(0, 3).reduce((s, x) => s + x.share, 0);
-  const maxMnav = Math.max(...mnav.map((m) => m.value));
+  const maxMnav = Math.max(1, ...mnav.map((m) => m.value));
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.lg }}>
-      <Card>
-        <T variant="heading" accessibilityRole="header">Net SOL bought or sold</T>
+      {summary.datasetCompanyCount > 0 ? <Card>
+        <T variant="heading" accessibilityRole="header">Net change in SOL</T>
         <T variant="caption" muted>Reported changes, by month, {monthlyNet.year}</T>
         <View style={{ flexDirection: 'row', gap: 14 }}>
-          <T variant="caption" color={colors.up} tabular>▲ {signedCompact(monthlyNet.boughtTotal)} bought</T>
-          <T variant="caption" color={colors.down} tabular>▼ {signedCompact(monthlyNet.soldTotal)} sold</T>
+          <T variant="caption" color={colors.up} tabular>▲ {signedCompact(monthlyNet.boughtTotal)} added</T>
+          <T variant="caption" color={colors.down} tabular>▼ {signedCompact(monthlyNet.soldTotal)} reduced</T>
         </View>
         <MonthlyBars
           values={monthlyNet.values}
           label={`Monthly net SOL change in ${monthlyNet.year}: biggest add ${signedCompact(monthlyNet.values[peak])}, biggest drop ${signedCompact(monthlyNet.values[trough])}`}
           notes={{
             [peak]: signedCompact(monthlyNet.values[peak]),
-            [trough]: [signedCompact(monthlyNet.values[trough]), monthlyNet.troughNote].filter(Boolean).join(' · '),
+            [trough]: signedCompact(monthlyNet.values[trough]),
           }}
         />
-      </Card>
+      </Card> : <T muted>Change history unavailable.</T>}
 
       <Card>
         <T variant="heading" accessibilityRole="header">Who holds it</T>
@@ -70,7 +70,7 @@ export function MarketCharts({ summary }: { summary: Summary }) {
             </View>
           ))}
         </View>
-        <T>The top 3 hold {Math.round(top3 * 100)}%, so one company's move shifts the total.</T>
+        <T>The largest three companies hold {Math.round(top3 * 100)}% of the recorded balance.</T>
       </Card>
 
       <Card>
@@ -112,8 +112,8 @@ export function MarketCharts({ summary }: { summary: Summary }) {
       <Card>
         <T variant="heading" accessibilityRole="header">How fresh is the data?</T>
         <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Fact value={`${summary.quiet.quietCount} / ${summary.treasuryCount}`} label="no reported change in 90 days" />
-          <Fact value={`${summary.noCostBasisCount} / ${summary.treasuryCount}`} label="never disclosed what they paid" />
+          <Fact value={`${summary.quiet.quietCount} / ${summary.datasetCompanyCount}`} label="no reported change in 90 days" />
+          <Fact value={`${summary.noCostBasisCount} / ${summary.detailCount}`} label="cost basis missing in CoinGecko" />
         </View>
       </Card>
     </View>

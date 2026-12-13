@@ -4,6 +4,27 @@ export function operands(figure: DerivedFigure, byId: ReadonlyMap<string, Figure
   return figure.inputs.flatMap(input => byId.get(input.figureId) ?? []);
 }
 
+/** The model picks the balances, but only cited row headings may name them. */
+export function filingRatio(figure: DerivedFigure, byId: ReadonlyMap<string, Figure>) {
+  if (figure.measure !== "filing_ratio" || figure.unit !== "fraction" || figure.inputs.length !== 2 ||
+    !/^\s*numerator\s*\/\s*denominator\s*$/.test(figure.formula)) return;
+  function row(name: string) {
+    const id = figure.inputs.find(input => input.name === name)?.figureId;
+    const input = id && byId.get(id);
+    if (!input || input.kind !== "input" || input.sourceKind !== "filing" || input.measure !== "other" ||
+      !input.measuredAt || !["USD", "SOL"].includes(input.unit) || input.value.startsWith("-")) return;
+    const heading = /^([\p{L}][\p{L} &()\-/,.'’]{1,85}?)\s*:?\s+(?=\$?\s*\d)/u.exec(input.source.passage ?? "")?.[1];
+    if (!heading || heading.toLowerCase() !== input.label.toLowerCase()) return;
+    return { input, heading };
+  }
+  const left = row("numerator");
+  const right = row("denominator");
+  if (!left || !right || left.input.source.url !== right.input.source.url ||
+      left.input.measuredAt !== right.input.measuredAt || left.input.unit !== right.input.unit ||
+      left.heading.toLowerCase() === right.heading.toLowerCase() || Number(right.input.value) <= 0) return;
+  return { left, right, date: left.input.measuredAt };
+}
+
 function shareBasis(input: InputFigure) {
   const text = input.source.passage ?? "";
   const shareClass = /\bclass ([A-Z])\b/i.exec(text)?.[1]?.toUpperCase();

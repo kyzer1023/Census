@@ -1,54 +1,12 @@
-// Hooks for the original UI's market sections (Home highlights, timeline, Activity,
-// Insights charts, company holdings chart, at a glance, reported changes, list filters).
-// Each tries the requested endpoint and, until Kyzer serves it, falls back to the
-// labelled sample in market-sample.ts. Screens show <SampleNote> whenever `sample` is true.
-
 import { daysBetween } from '../lib/format';
-import { DEMO, useApi } from './api';
-import { sample } from './market-sample';
+import { useApi } from './api';
 import type { Change, ChangesResponse, MarketCompany, Summary } from './market-types';
 
 export * from './market-types';
 
-export type Market<T> = { data: T; sample: boolean; endpoint: string; loading: boolean };
-
-function market<T>(endpoint: string, load: ReturnType<typeof useApi<T>>, fallback: T): Market<T> {
-  return {
-    data: load.data ?? fallback,
-    sample: load.state !== 'live',
-    endpoint,
-    loading: load.state === 'loading',
-  };
-}
-
-export const ACTIVITY_SINCE = sample.changes.since;
-
-export function useSummary(): Market<Summary> {
-  const path = '/api/summary?coin=SOL';
-  return market(path, useApi<Summary>(path, sample.summary, DEMO), sample.summary);
-}
-
-export function useChanges(): Market<ChangesResponse> {
-  const path = `/api/changes?coin=SOL&since=${ACTIVITY_SINCE}`;
-  return market(path, useApi<ChangesResponse>(path, sample.changes, DEMO), sample.changes);
-}
-
-const sampleCompany = (id: string) => sample.companies.find((c) => c.id === id);
-
-/** Treasury record + history for one company. `data` is undefined when neither the API nor the sample has it. */
-export function useMarketCompany(id: string): Market<MarketCompany | undefined> {
-  const path = `/api/companies/${encodeURIComponent(id)}`;
-  const fallback = sampleCompany(id);
-  const load = useApi<MarketCompany>(path, fallback, DEMO);
-  return { data: load.data ?? fallback, sample: load.state !== 'live', endpoint: path, loading: load.state === 'loading' };
-}
-
-/** List fields for every company, keyed by Census id (sample until /api/companies carries them). */
-export function marketListFields(id: string): MarketCompany | undefined {
-  return sampleCompany(id);
-}
-
-/* ---------- Selection and totals over reported changes (no figure is recomputed) ---------- */
+export const useSummary = () => useApi<Summary>('/api/summary?coin=SOL');
+export const useChanges = () => useApi<ChangesResponse>('/api/changes?coin=SOL');
+export const useMarketCompany = (id: string) => useApi<MarketCompany>('/api/companies/' + encodeURIComponent(id));
 
 export const QUIET_DAYS = 90;
 

@@ -14,7 +14,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, appearance, setAppearance } = useTheme();
-  const { data: summary, sample: summarySample } = useSummary();
+  const { data: summary } = useSummary();
 
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
@@ -42,9 +42,9 @@ export default function SettingsScreen() {
         <Section title="DATA">
           <Card style={{ paddingVertical: space.xs, gap: 0 }}>
             <Row label="Holdings and changes" value="CoinGecko API" />
-            <Row label="Snapshot" value={`${date(summary.snapshotDate)}${summarySample ? ' (sample)' : ''}`} />
-            <Row label="Coverage" value={`${summary.datasetCompanyCount} companies`} />
-            <Row label="Census API" value={API_BASE === null ? 'Not configured (sample data)' : API_BASE || 'This site'} />
+            <Row label="Snapshot" value={summary ? date(summary.snapshotDate) : 'Unavailable'} />
+            <Row label="Coverage" value={summary ? `${summary.treasuryCount} companies` : 'Unavailable'} />
+            <Row label="Census API" value={API_BASE === null ? 'Not configured' : API_BASE || 'This site'} />
             <Row label="Filings" value="SEC EDGAR" />
             <Row label="Holdings and SOL price" value="CoinGecko API" />
             <Row label="Stake pool" value="Solana mainnet" />

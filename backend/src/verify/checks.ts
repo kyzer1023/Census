@@ -8,8 +8,9 @@ import type {
 } from "../report/types.ts";
 import { measureLabels, measureUnits, perShareMeasures, reachable } from "../report/figures.ts";
 import { ageMinutes, evaluateFreshness } from "../report/freshness.ts";
-import { growthEndpoints } from "../report/comparison.ts";
+import { filingRatio, growthEndpoints } from "../report/comparison.ts";
 import { netChange } from "../tools/evidence.ts";
+import { balanceSheet } from "../tools/balance-sheet.ts";
 import { isRecord } from "../tools/live.ts";
 import { dateKey } from "../tools/sec.ts";
 import type { ToolSession } from "../tools/session.ts";
@@ -92,6 +93,13 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
           !netChange(figure.source.passage!, figure.source.datePassage ?? "", figure.value, figure.measuredAt)) {
           reason = "Cite the issuer's constant-price SPS change, direction and both comparison dates.";
         }
+      } else if (proof.kind === "balance_sheet") {
+        const rows = balanceSheet(proof.document, proof.period);
+        if (figure.source.url !== proof.document.url || figure.unit !== "USD" || !rows.some(row =>
+          row.label === figure.label && row.passage === figure.source.passage && row.datePassage === figure.source.datePassage &&
+          row.value === figure.value && row.measuredAt === figure.measuredAt)) {
+          reason = "The balance, scale or reporting column differs from the SEC table.";
+        }
       } else if (serialize(decimal(proof.value)).value !== figure.value) {
         reason = "The input differs from the tool result.";
       }
@@ -101,6 +109,10 @@ export function sourceRecomputation(figures: Figure[], session: ToolSession): Ch
         const result = serialize(recomputed);
         const recorded = session.values.get(figure.id);
         const definition = fixedDefinitions[figure.measure];
+        if (figure.measure === "filing_ratio" && (!filingRatio(figure, byId) ||
+          !figure.inputs.every(row => session.proofs.get(row.figureId)?.kind === "balance_sheet"))) {
+          reason = "Use numerator / denominator with distinct rows from the same sec_balance_sheet result.";
+        }
         if (figure.measure === "relative_difference") {
           const pair = growthEndpoints(figure, byId);
           if (!pair) reason = "Growth needs two distinct dates with the same measure, unit, source and share basis.";
