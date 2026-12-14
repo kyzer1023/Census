@@ -6,6 +6,9 @@ Its research objective is to investigate whether a company's digital asset treas
 
 In the Analytics MVP, a backend agent researches each company with read-only tools, checks its figures against the sources, and publishes insight reports with evidence and source links. DFDV is the first company and the benchmark the team verifies by hand. The [MVP plan](docs/mvp.md) records the agent design, team assignments, and follow-up work.
 
+- **Live demo:** [census-4fjl.onrender.com](https://census-4fjl.onrender.com) (the free host may take about a minute to wake up)
+- **Demo video:** [Watch on YouTube](https://youtu.be/lpuBFveunJs)
+
 ## Watch the demo
 
 [Watch the narrated walkthrough](docs/demo/census-walkthrough.mp4) (1:58, 1080p, English captions and 11 chapters). DFDV stock rose 87.11% over 49 days while gross SOL per adjusted share fell 10.24%. Follow the figures back to the filings, see how borrowings affect the calculation, and compare the stock with holding SOL directly.
