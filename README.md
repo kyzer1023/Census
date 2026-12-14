@@ -14,6 +14,16 @@ In the Analytics MVP, a backend agent researches each company with read-only too
 
 The video shows the local app with [five saved Luna reports](docs/research/luna.md) and live CoinGecko data. The [credential-free demo](#run-the-combined-demo) replays the DFDV report and recorded market data. To see multiple companies in Insights, [generate the reports locally](#generate-and-check-five-reports).
 
+## Screenshots
+
+Captured from the credential-free demo (recorded filings and market data).
+
+![Census company report showing SOL held, adjusted shares and gross SOL per share for DFDV](docs/screenshots/company-report.png)
+
+![Census evidence and math screen with checks and the CoinGecko comparison](docs/screenshots/evidence-check.png)
+
+![Census market overview with CoinGecko attribution](docs/screenshots/market-overview.png)
+
 ## Run locally with live market data
 
 Use Node.js 24 or later. Put credentials in the Git-ignored root `.env` using [.env.example](.env.example) as a guide. Set your CoinGecko API tier and SEC contact. The local launcher binds to loopback, reads saved reports at startup and disables scheduled research. Viewing reports and refreshing the market incur no model calls. Live CoinGecko reads still consume provider credits.
@@ -98,11 +108,17 @@ The [benchmark](backend/fixtures/dfdv-benchmark.json) is a dated research exhibi
 
 Census verifies that each filing passage binds its value to the measurement date. It recomputes derived figures with exact rational arithmetic and requires the same measurement date for holdings and issuer-adjusted shares. The measure check distinguishes gross and net per-share figures. Only filing figures with a complete match and a record in Selina's registry receive the `verified` badge.
 
+### How Coingecko API is used
+
 CoinGecko supplies the directory through `/entities/list` and `/companies/public_treasury/solana`. Census reads balances and SOL per share from `/public_treasury/{id}`, dated balances and disclosure links from its `/transaction_history` endpoint, and timestamped SOL/USD quotes from `/simple/price`. The attribution is **Data provided by CoinGecko**.
 
 Census applies the provisional 2% relative-difference tolerance only when both measurements have the same date. A [reviewed disclosure](backend/src/verify/treasury-disclosures.ts) or a proven balance in the linked SEC document can establish the measurement date. Earlier balances retain both their measurement and provider record dates. An unknown date leaves corroboration unavailable. CoinGecko-implied shares remain visible with an unconfirmed denominator and date.
 
+### How Solana is used
+
 The Solana pool check verifies the configured address, mint, and program owner. It reads the pool, validator list, and reserve at one finalized `getMultipleAccounts` slot and checks the current finalized epoch with `getEpochInfo`. Epoch lag flags the insight. Concentration measures use active and transient validator stake across the pool. Validator shares display as percentages and HHI displays as a 0–1 index.
+
+### Check outcomes and reruns
 
 A check can pass, flag a caveat, fail, or report unavailable evidence. A failed check drops the affected insight. Flags and unavailable optional comparisons stay visible. Run-time checks stay frozen. Report routes re-evaluate current freshness from the original observation times with windows of 60 minutes each for price and RPC, 30 days for provider balances, and 120 days for current filing balances.
 

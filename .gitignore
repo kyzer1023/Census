@@ -6,3 +6,8 @@ node_modules/
 backend/dist/
 .census/
 output/playwright/
+
+*.pem
+*.key
+*-keypair.json
+id.json
